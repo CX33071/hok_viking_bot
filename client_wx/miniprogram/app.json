@@ -1,0 +1,4 @@
+{
+  "pages": ["pages/home/index", "pages/chat/index"],
+  "window": { "navigationBarTitleText": "王者荣耀AI策略助手" }
+}

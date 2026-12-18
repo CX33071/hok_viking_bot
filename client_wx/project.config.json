@@ -1,0 +1,7 @@
+{
+  "appid": "touristappid",
+  "projectname": "王者荣耀AI策略助手",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "miniprogram/",
+  "setting": { "es6": true }
+}

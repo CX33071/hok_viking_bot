@@ -1,0 +1,11 @@
+<view>来源 {{from}}</view>
+<view wx:if="{{loading}}">加载中…</view>
+<block wx:elif="{{error}}">
+  <view>{{error}}</view>
+  <button bindtap="load">重试</button>
+</block>
+<block wx:elif="{{result}}">
+  <view>会话 ID　{{result.session_id}}</view>
+  <view>回答 ID　{{result.answer_id}}</view>
+  <view>知识 ID　{{result.knowledge_id}}</view>
+</block>
