@@ -1,0 +1,1 @@
+<button bindtap="openChat">打开聊天占位页</button>
