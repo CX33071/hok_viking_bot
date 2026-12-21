@@ -12,8 +12,6 @@ import (
 	"strings"
 )
 
-const tableName = "schema_migrations"
-
 type Migration struct {
 	Version int64
 	Name    string
