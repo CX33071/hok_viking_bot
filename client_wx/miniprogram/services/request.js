@@ -10,16 +10,23 @@ function readLocal(name) {
   return samples[scenario[name]]
 }
 
-// 临时响应约定，待 B 的 #2 发布后在这里对齐。
+function isText(value) {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
 function unpack(res) {
-  if (!res || typeof res.code !== 'number') throw new Error('响应格式错误')
-  if (res.code !== 0) {
-    const error = new Error(res.message || '请求失败，请重试')
-    error.code = res.code
+  if (!res || !isText(res.trace_id)) throw new Error('响应格式错误')
+  if ('error' in res) {
+    const err = res.error
+    if ('data' in res || !err || !isText(err.code) || !isText(err.message)) {
+      throw new Error('响应格式错误')
+    }
+    const error = new Error(err.message)
+    error.code = err.code
     error.trace_id = res.trace_id
     throw error
   }
-  if (res.data == null) throw new Error('缺少响应数据')
+  if (res.data == null) throw new Error('响应格式错误')
   return res.data
 }
 

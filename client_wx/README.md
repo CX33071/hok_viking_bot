@@ -35,7 +35,13 @@ this.setData({ result: data })
 
 ## 数据与测试
 
-页面只使用逻辑名。services/request.js 的 scenario 中把 answer 的值从 'answer' 改为 'error' 即可测试失败，测完恢复。切换后端时仅在此文件替换 readLocal 调用，保留 request 的返回契约；本期没有真实请求。临时使用 code 为 0 表示成功，返回 data；异常抛出带 message、code、trace_id 的错误。正式字段由 B 在 docs/api/README.md 确认后调整 unpack。
+遵循后端的 [HTTP 公共接口约定](../docs/api/README.md)。页面继续调用 `request('answer')`，由 `services/request.js` 统一解析本地样例。
+
+- 成功响应 `{ trace_id, data }` 只向页面返回 `data`。
+- 失败响应 `{ trace_id, error: { code, message } }` 抛出 Error，保留字符串错误码、消息和请求编号。
+- 请求编号为空、缺少有效数据和错误、两者同时存在或错误字段无效时，报告“响应格式错误”。
+
+离线复测时，在 `services/request.js` 将 `scenario` 中的 `answer: 'answer'` 改成 `answer: 'error'`，重新编译后进入聊天页，检查“请求失败，请重试”和重试按钮。恢复原值并重新编译后再次进入，确认显示三个 ID。脚本另行模拟同一页面从失败恢复后重试，检查旧提示已清除。未来接入网络时只替换请求层的 `readLocal` 调用。
 
 mock/answer.json 和 error.json 是 F 的临时样例，不是 C/D 正式定义。正式样例由 C、D 在 docs/api/examples/ 维护。核对字段与知识 ID 后，将对应完整响应复制到本地 JSON，必要时在服务层映射引用字段。增加第二轮时新增 follow-up.json，并在 scripts/sync.js 的名称列表中增加 follow-up，由 F 为 G 注册独立请求名。不要在页面直接引用样例。samples.js 是随工程提供的 JS 数据模块，保证首次导入不需要构建；只改源 JSON，再在 client_wx 下执行以下命令。
 

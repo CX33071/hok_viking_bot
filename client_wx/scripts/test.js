@@ -34,17 +34,31 @@ async function run() {
     assert.equal(typeof page.data.result[key], 'string')
   }
   samples.answer = samples.error
-  await assert.rejects(request('answer'), { trace_id: samples.error.trace_id })
+  await assert.rejects(request('answer'), {
+    code: 'upstream_timeout',
+    message: '请求失败，请重试',
+    trace_id: 'demo-error'
+  })
   await page.load()
   assert.equal(page.data.result, null)
-  assert.equal(page.data.error, samples.error.message)
+  assert.equal(page.data.error, samples.error.error.message)
   assert.equal(page.data.loading, false)
   samples.answer = { ...first, data: { ...first.data, answer_id: 'test-next' } }
   await page.load()
   assert.equal(page.data.result.answer_id, 'test-next')
   assert.equal(page.data.error, '')
-  samples.answer = {}
-  await assert.rejects(request('answer'), /响应格式/)
+  const trace_id = 'test'
+  for (const invalid of [
+    null, {}, { trace_id }, { data: {} }, { trace_id, data: null },
+    { trace_id, error: null }, { trace_id, error: {} },
+    { trace_id, error: { code: 1, message: '失败' } },
+    { trace_id, error: { code: 'invalid_argument', message: '' } },
+    { ...samples.error, data: {} }
+  ]) {
+    samples.answer = invalid
+    await assert.rejects(request('answer'), /响应格式错误/)
+  }
+  samples.answer = first
   await assert.rejects(request('unknown'), /未注册/)
   console.log('PASS routes, parameters, loading, IDs, error, retry, changed sample, invalid response')
 }

@@ -1,6 +1,7 @@
 {
-  "code": 1,
-  "message": "请求失败，请重试",
   "trace_id": "demo-error",
-  "data": null
+  "error": {
+    "code": "upstream_timeout",
+    "message": "请求失败，请重试"
+  }
 }
