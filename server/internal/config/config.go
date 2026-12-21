@@ -1,11 +1,15 @@
 package config
 
-import "os"
+import (
+	"os"
+	"strconv"
+)
 
 // Config contains settings required to start the HTTP server.
 // Secrets and external service settings will be added by the owning modules.
 type Config struct {
-	HTTPAddr string
+	HTTPAddr       string
+	DevAuthEnabled bool
 }
 
 func Load() Config {
@@ -14,5 +18,10 @@ func Load() Config {
 		addr = ":8080"
 	}
 
-	return Config{HTTPAddr: addr}
+	devAuthEnabled, _ := strconv.ParseBool(os.Getenv("SERVER_DEV_AUTH_ENABLED"))
+
+	return Config{
+		HTTPAddr:       addr,
+		DevAuthEnabled: devAuthEnabled,
+	}
 }

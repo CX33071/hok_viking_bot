@@ -15,6 +15,7 @@ func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	registry := app.NewRegistry(app.ExampleModule{})
 	handler := httpapi.NewHandler(logger, registry)
+	handler = httpapi.WithDevUser(cfg.DevAuthEnabled, handler)
 
 	logger.Info("starting server", "addr", cfg.HTTPAddr)
 	if err := http.ListenAndServe(cfg.HTTPAddr, handler); err != nil {

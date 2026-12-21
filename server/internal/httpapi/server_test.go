@@ -107,6 +107,32 @@ func TestRequireUserPassesVerifiedContext(t *testing.T) {
 	}
 }
 
+func TestWithDevUserAttachesIdentityOnlyWhenEnabled(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	baseHandler := NewHandler(logger, app.NewRegistry(protectedTestModule{}))
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/protected", nil)
+	request.Header.Set("X-Dev-User-ID", "dev-user-1")
+	response := httptest.NewRecorder()
+	WithDevUser(true, baseHandler).ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("expected enabled dev identity to pass, got %d", response.Code)
+	}
+	if !strings.Contains(response.Body.String(), `"user_id":"dev-user-1"`) {
+		t.Fatalf("unexpected response: %s", response.Body)
+	}
+
+	request = httptest.NewRequest(http.MethodGet, "/api/v1/protected", nil)
+	request.Header.Set("X-Dev-User-ID", "dev-user-1")
+	response = httptest.NewRecorder()
+	WithDevUser(false, baseHandler).ServeHTTP(response, request)
+
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("expected disabled dev identity to remain anonymous, got %d", response.Code)
+	}
+}
+
 type testModule struct{}
 
 func (testModule) Name() string { return "test" }

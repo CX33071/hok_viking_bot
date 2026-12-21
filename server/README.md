@@ -23,6 +23,14 @@ go run ./cmd/server
 SERVER_HTTP_ADDR=127.0.0.1:8081 go run ./cmd/server
 ```
 
+本地联调需要临时构造登录态时，可以显式启用开发身份：
+
+```bash
+SERVER_DEV_AUTH_ENABLED=true go run ./cmd/server
+```
+
+启用后，请求使用 `X-Dev-User-ID` 头传递开发用户 ID。该开关默认关闭，只用于本地或测试环境，真实登录接入后由认证适配器替换。
+
 健康检查：
 
 ```bash
