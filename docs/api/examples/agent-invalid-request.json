@@ -1,0 +1,7 @@
+{
+  "trace_id": "demo-invalid",
+  "error": {
+    "code": "invalid_argument",
+    "message": "请求格式错误。"
+  }
+}
