@@ -1,6 +1,4 @@
 {
-  "code": 0,
-  "message": "ok",
   "trace_id": "demo-1",
   "data": { "session_id": "s001", "answer_id": "a001", "knowledge_id": "k001" }
 }
