@@ -1,7 +1,7 @@
 const { request } = require('../../services/request')
 
 Page({
-  data: { from: '', loading: false, result: null, error: '' },
+  data: { from: '', loading: false, rounds: [], error: '' },
 
   onLoad(options) {
     this.setData({ from: options.from || 'direct' })
@@ -10,10 +10,12 @@ Page({
 
   async load() {
     if (this.data.loading) return
-    this.setData({ loading: true, result: null, error: '' })
+    this.setData({ loading: true, rounds: [], error: '' })
     try {
-      const result = await request('answer')
-      this.setData({ result })
+      const first = await request('answer')
+      this.setData({ rounds: [first] })
+      const followUp = await request('follow-up')
+      this.setData({ rounds: [first, followUp] })
     } catch (err) {
       this.setData({ error: err.message || '请求失败，请重试' })
     } finally {

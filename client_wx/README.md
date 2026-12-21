@@ -6,7 +6,7 @@ F · Issue #6 ｜ 只验证首页跳转和离线请求。G 在同一个工程里
 
 1. 微信开发者工具选择「小程序 → 导入」，选仓库内含 project.config.json 的 client_wx 目录。使用测试号，touristappid 仅作占位。勿提交个人配置或凭据。
 2. 点击编译。无需安装 npm 包、构建 npm 或启动 Go。首页只有「打开聊天占位页」按钮。
-3. 点击按钮，预期显示来源 home，以及 s001、a001、k001。左上角返回应回到首页。
+3. 点击按钮，预期显示来源 home；第一轮显示 s001、a001、k001，第二轮显示 s001、a002。第二轮的建议、风险和引用为空数组，对应区域应隐藏；第一轮的引用仍保留。左上角返回应回到首页。
 4. 按下文切到 error 并重新编译，进入占位页应显示失败提示和重试按钮。恢复 answer 后再编译。记录工具版本、系统、截图和实际结果，交给 F 复核。
 
 选用微信原生 JavaScript、WXML、WXSS 和内置组件，避免额外构建步骤。公共组件按需用原生 Component。导入无需 Node.js。维护脚本已在 Node.js 22.23.5 和 24.24.0 下通过测试。
@@ -35,15 +35,15 @@ this.setData({ result: data })
 
 ## 数据与测试
 
-遵循后端的 [HTTP 公共接口约定](../docs/api/README.md)。页面继续调用 `request('answer')`，由 `services/request.js` 统一解析本地样例。
+遵循后端的 [HTTP 公共接口约定](../docs/api/README.md)。聊天占位页分别调用 `request('answer')` 和 `request('follow-up')`，由 `services/request.js` 统一解析本地样例。
 
 - 成功响应 `{ trace_id, data }` 只向页面返回 `data`。
 - 失败响应 `{ trace_id, error: { code, message } }` 抛出 Error，保留字符串错误码、消息和请求编号。
 - 请求编号为空、缺少有效数据和错误、两者同时存在或错误字段无效时，报告“响应格式错误”。
 
-离线复测时，在 `services/request.js` 将 `scenario` 中的 `answer: 'answer'` 改成 `answer: 'error'`，重新编译后进入聊天页，检查“请求失败，请重试”和重试按钮。恢复原值并重新编译后再次进入，确认显示三个 ID。脚本另行模拟同一页面从失败恢复后重试，检查旧提示已清除。未来接入网络时只替换请求层的 `readLocal` 调用。
+离线复测时，在 `services/request.js` 将 `scenario` 中的 `answer: 'answer'` 改成 `answer: 'error'`，重新编译后进入聊天页，检查“请求失败，请重试”和重试按钮。恢复原值并重新编译后再次进入，确认显示两轮 ID。将 `follow-up: 'follow-up'` 临时改为 `follow-up: 'error'` 时，首轮回答应保留并显示失败提示；复测后恢复原值。未来接入网络时只替换请求层的 `readLocal` 调用。
 
-mock/answer.json 和 error.json 是 F 的临时样例，不是 C/D 正式定义。正式样例由 C、D 在 docs/api/examples/ 维护。核对字段与知识 ID 后，将对应完整响应复制到本地 JSON，必要时在服务层映射引用字段。增加第二轮时新增 follow-up.json，并在 scripts/sync.js 的名称列表中增加 follow-up，由 F 为 G 注册独立请求名。不要在页面直接引用样例。samples.js 是随工程提供的 JS 数据模块，保证首次导入不需要构建；只改源 JSON，再在 client_wx 下执行以下命令。
+`mock/answer.json` 和 `mock/follow-up.json` 当前来自 C 在 Issue #7 提供的两轮完整响应，`mock/error.json` 是 F 的失败样例。C、D 的正式源样例后续由 `docs/api/examples/` 维护；当前 `k001` 仍需 D 确认。G 的任务分支已按本节原有约定新增 `follow-up.json`、注册独立请求名并更新 `scripts/sync.js`，这些公共文件变更在 PR 中由 F 复核。页面不得直接引用样例。`samples.js` 是随工程提供的 JS 数据模块，保证首次导入不需要构建；只改源 JSON，再在 `client_wx` 下执行以下命令。
 
 ```sh
 node scripts/sync.js
@@ -51,7 +51,7 @@ node scripts/sync.js --check
 node scripts/test.js
 ```
 
-后两条可直接复测。脚本用替身模拟 Page 和 wx，不验证微信界面。若更新样例，连同 samples.js 一起提交。
+后两条可直接复测。脚本用替身模拟 Page 和 wx，检查两轮 ID、引用、空数组、失败、重试、样例替换、无效响应及页面无固定样例 ID，但不验证微信界面。若更新样例，连同 `samples.js` 一起提交。
 
 ## 给 G 和 D 的页面约定草案
 

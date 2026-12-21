@@ -1,11 +1,28 @@
 <view>来源 {{from}}</view>
 <view wx:if="{{loading}}">加载中…</view>
-<block wx:elif="{{error}}">
+<block wx:if="{{error}}">
   <view>{{error}}</view>
   <button bindtap="load">重试</button>
 </block>
-<block wx:elif="{{result}}">
-  <view>会话 ID　{{result.session_id}}</view>
-  <view>回答 ID　{{result.answer_id}}</view>
-  <view>知识 ID　{{result.knowledge_id}}</view>
+<view wx:if="{{!loading && !error && rounds.length === 0}}">暂无回答</view>
+<block wx:for="{{rounds}}" wx:key="answer_id">
+  <view>第 {{index + 1}} 轮回答</view>
+  <view>会话 ID　{{item.session_id}}</view>
+  <view>回答 ID　{{item.answer_id}}</view>
+  <view>结论　{{item.conclusion}}</view>
+  <block wx:if="{{item.suggestions.length}}">
+    <view>建议</view>
+    <view wx:for="{{item.suggestions}}" wx:for-item="suggestion" wx:key="*this">{{suggestion}}</view>
+  </block>
+  <block wx:if="{{item.risks.length}}">
+    <view>风险</view>
+    <view wx:for="{{item.risks}}" wx:for-item="risk" wx:key="*this">{{risk}}</view>
+  </block>
+  <block wx:if="{{item.citations.length}}">
+    <view>引用</view>
+    <block wx:for="{{item.citations}}" wx:for-item="citation" wx:key="knowledge_id">
+      <view>知识 ID　{{citation.knowledge_id}}</view>
+      <view>引用标题　{{citation.title}}</view>
+    </block>
+  </block>
 </block>
