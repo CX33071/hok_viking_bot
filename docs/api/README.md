@@ -7,6 +7,7 @@
 - API 使用 JSON，路径以 `/api/v1` 开头。
 - 服务端通过 `X-Request-ID` 返回本次请求编号。调用方可以提供该请求头，未提供时由服务端生成。
 - 响应体中的 `trace_id` 与 `X-Request-ID` 保持一致，便于前端报错反馈和后端日志定位。
+- 业务模块通过 `httpapi.TraceID(r)` 获取请求编号，再传入 `httpapi.WriteSuccess` 或 `httpapi.WriteError`。
 - 客户端不传递模型密钥、OpenViking 凭证或数据库凭证。
 - 服务端凭据只从服务端环境变量或密钥系统读取，不能提交到仓库，也不能下发到小程序。
 - 真实登录凭据的 HTTP 传输预留为 `Authorization: Bearer <access_token>`。阶段 1 只定义验证后的内部用户上下文，不实现 token 验证或微信登录交换。

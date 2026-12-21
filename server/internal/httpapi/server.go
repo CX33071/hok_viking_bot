@@ -20,7 +20,7 @@ func NewHandler(logger *slog.Logger, registry *app.Registry) http.Handler {
 }
 
 func notFoundHandler(w http.ResponseWriter, r *http.Request) {
-	WriteError(w, requestTraceID(r), http.StatusNotFound, "not_found", "请求的资源不存在")
+	WriteError(w, TraceID(r), http.StatusNotFound, "not_found", "请求的资源不存在")
 }
 
 // RequireUser protects a route after the authentication adapter has attached
@@ -28,7 +28,7 @@ func notFoundHandler(w http.ResponseWriter, r *http.Request) {
 func RequireUser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := auth.CurrentUser(r.Context()); !ok {
-			WriteError(w, requestTraceID(r), http.StatusUnauthorized, "unauthorized", "需要登录")
+			WriteError(w, TraceID(r), http.StatusUnauthorized, "unauthorized", "需要登录")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -42,7 +42,7 @@ func healthHandler(registry *app.Registry) http.HandlerFunc {
 			modules = append(modules, module.Name())
 		}
 
-		WriteSuccess(w, requestTraceID(r), http.StatusOK, map[string]any{
+		WriteSuccess(w, TraceID(r), http.StatusOK, map[string]any{
 			"status":  "ok",
 			"modules": modules,
 		})
@@ -72,7 +72,7 @@ func withLogging(logger *slog.Logger, next http.Handler) http.Handler {
 			"path", r.URL.Path,
 			"status", recorder.status,
 			"duration_ms", time.Since(started).Milliseconds(),
-			"trace_id", requestTraceID(r),
+			"trace_id", TraceID(r),
 		)
 	})
 }

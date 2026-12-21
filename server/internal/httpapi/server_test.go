@@ -139,7 +139,7 @@ func (testModule) Name() string { return "test" }
 
 func (testModule) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/test-module", func(w http.ResponseWriter, r *http.Request) {
-		WriteSuccess(w, requestTraceID(r), http.StatusOK, map[string]string{"module": "test"})
+		WriteSuccess(w, TraceID(r), http.StatusOK, map[string]string{"module": "test"})
 	})
 }
 
@@ -150,6 +150,6 @@ func (protectedTestModule) Name() string { return "protected-test" }
 func (protectedTestModule) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/protected", RequireUser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, _ := auth.CurrentUser(r.Context())
-		WriteSuccess(w, requestTraceID(r), http.StatusOK, map[string]string{"user_id": user.ID})
+		WriteSuccess(w, TraceID(r), http.StatusOK, map[string]string{"user_id": user.ID})
 	})))
 }

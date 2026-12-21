@@ -48,7 +48,7 @@ server/
 └── internal/traceid/    # 请求编号生成
 ```
 
-业务模块应放在 `internal/` 下的独立包中，实现 `app.Module` 的 `Name` 和 `RegisterRoutes` 方法，由启动入口统一装配。业务模块在自己的 `RegisterRoutes` 中声明路径，但复用 `httpapi.WriteSuccess` 和 `httpapi.WriteError` 输出公共响应。不要在业务包中启动第二个 HTTP 服务。
+业务模块应放在 `internal/` 下的独立包中，实现 `app.Module` 的 `Name` 和 `RegisterRoutes` 方法，由启动入口统一装配。业务模块在自己的 `RegisterRoutes` 中声明路径，通过 `httpapi.TraceID(r)` 读取请求编号，再复用 `httpapi.WriteSuccess` 和 `httpapi.WriteError` 输出公共响应。不要在业务包中启动第二个 HTTP 服务。
 
 ### 模块目录和维护人
 
