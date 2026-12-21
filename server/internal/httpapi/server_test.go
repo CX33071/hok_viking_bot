@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/shensiying/hok_viking_bot/server/internal/app"
+	"github.com/shensiying/hok_viking_bot/server/internal/auth"
 )
 
 func TestHealth(t *testing.T) {
@@ -72,6 +73,40 @@ func TestUnknownRouteUsesPublicErrorResponse(t *testing.T) {
 	}
 }
 
+func TestRequireUserRejectsAnonymousRequest(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	handler := NewHandler(logger, app.NewRegistry(protectedTestModule{}))
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/protected", nil)
+	request.Header.Set("X-Request-ID", "anonymous-request")
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status 401, got %d", response.Code)
+	}
+	if !strings.Contains(response.Body.String(), `"code":"unauthorized"`) {
+		t.Fatalf("unexpected response: %s", response.Body)
+	}
+}
+
+func TestRequireUserPassesVerifiedContext(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	handler := NewHandler(logger, app.NewRegistry(protectedTestModule{}))
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/protected", nil)
+	request = request.WithContext(auth.WithCurrentUser(request.Context(), auth.User{ID: "user-1", Role: "player"}))
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", response.Code)
+	}
+	if !strings.Contains(response.Body.String(), `"user_id":"user-1"`) {
+		t.Fatalf("unexpected response: %s", response.Body)
+	}
+}
+
 type testModule struct{}
 
 func (testModule) Name() string { return "test" }
@@ -80,4 +115,15 @@ func (testModule) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/test-module", func(w http.ResponseWriter, r *http.Request) {
 		WriteSuccess(w, requestTraceID(r), http.StatusOK, map[string]string{"module": "test"})
 	})
+}
+
+type protectedTestModule struct{}
+
+func (protectedTestModule) Name() string { return "protected-test" }
+
+func (protectedTestModule) RegisterRoutes(mux *http.ServeMux) {
+	mux.Handle("GET /api/v1/protected", RequireUser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, _ := auth.CurrentUser(r.Context())
+		WriteSuccess(w, requestTraceID(r), http.StatusOK, map[string]string{"user_id": user.ID})
+	})))
 }

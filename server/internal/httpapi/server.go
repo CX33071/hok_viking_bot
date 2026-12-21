@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/shensiying/hok_viking_bot/server/internal/app"
+	"github.com/shensiying/hok_viking_bot/server/internal/auth"
 	"github.com/shensiying/hok_viking_bot/server/internal/traceid"
 )
 
@@ -20,6 +21,18 @@ func NewHandler(logger *slog.Logger, registry *app.Registry) http.Handler {
 
 func notFoundHandler(w http.ResponseWriter, r *http.Request) {
 	WriteError(w, requestTraceID(r), http.StatusNotFound, "not_found", "请求的资源不存在")
+}
+
+// RequireUser protects a route after the authentication adapter has attached
+// a verified user to the request context.
+func RequireUser(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := auth.CurrentUser(r.Context()); !ok {
+			WriteError(w, requestTraceID(r), http.StatusUnauthorized, "unauthorized", "需要登录")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func healthHandler(registry *app.Registry) http.HandlerFunc {
