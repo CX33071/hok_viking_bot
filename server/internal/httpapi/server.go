@@ -12,8 +12,14 @@ import (
 func NewHandler(logger *slog.Logger, registry *app.Registry) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/health", healthHandler(registry))
+	registry.RegisterRoutes(mux)
+	mux.Handle("/", http.HandlerFunc(notFoundHandler))
 
 	return withLogging(logger, withTraceID(mux))
+}
+
+func notFoundHandler(w http.ResponseWriter, r *http.Request) {
+	WriteError(w, requestTraceID(r), http.StatusNotFound, "not_found", "请求的资源不存在")
 }
 
 func healthHandler(registry *app.Registry) http.HandlerFunc {

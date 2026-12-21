@@ -36,3 +36,48 @@ func TestHealth(t *testing.T) {
 		}
 	}
 }
+
+func TestModuleRoutesAreRegistered(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	handler := NewHandler(logger, app.NewRegistry(testModule{}))
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/test-module", nil)
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", response.Code)
+	}
+	if !strings.Contains(response.Body.String(), `"module":"test"`) {
+		t.Fatalf("unexpected response: %s", response.Body)
+	}
+}
+
+func TestUnknownRouteUsesPublicErrorResponse(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	handler := NewHandler(logger, app.NewRegistry())
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/missing", nil)
+	request.Header.Set("X-Request-ID", "missing-route")
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("expected status 404, got %d", response.Code)
+	}
+	for _, fragment := range []string{`"trace_id":"missing-route"`, `"code":"not_found"`} {
+		if !strings.Contains(response.Body.String(), fragment) {
+			t.Fatalf("response does not contain %q: %s", fragment, response.Body)
+		}
+	}
+}
+
+type testModule struct{}
+
+func (testModule) Name() string { return "test" }
+
+func (testModule) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/test-module", func(w http.ResponseWriter, r *http.Request) {
+		WriteSuccess(w, requestTraceID(r), http.StatusOK, map[string]string{"module": "test"})
+	})
+}
