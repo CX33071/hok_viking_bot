@@ -4,6 +4,8 @@
 
 服务端使用 `internal/db/migrate` 执行 PostgreSQL 迁移。迁移文件放在 `server/migrations/`，命名为 `<version>_<name>.sql`，执行器按版本号升序处理，并在 `schema_migrations` 中记录已成功执行的版本。
 
+阶段 1 暂定 PostgreSQL 16 作为目标版本。迁移使用标准 SQL 和 Go `database/sql` 抽象，PostgreSQL 驱动与连接池在测试环境确定后由 B 接入。若目标版本调整，需要同步更新本文件和 `server/README.md`。
+
 每个迁移在独立事务中执行。迁移 SQL 失败时，该迁移不会写入成功记录，下一次启动可以重试。已经记录的版本会跳过，不重复执行。
 
 当前包只依赖标准库的 `database/sql`，没有绑定 PostgreSQL 驱动。数据库驱动和连接池由后续运行环境配置决定，业务模块不应各自创建连接池。
