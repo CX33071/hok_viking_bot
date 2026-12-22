@@ -100,7 +100,7 @@ C、E、F 应使用这份统一测试数据进行接口联调，不要分别创�
 
 ```json
 {
-  "knowledge_id": "K001",
+  "knowledge_id": "k001",
   "game_version": "TEST_VERSION",
   "revision": 1
 }
@@ -108,7 +108,7 @@ C、E、F 应使用这份统一测试数据进行接口联调，不要分别创�
 
 含义：
 
-- `K001` 表示同一条知识。
+- `k001` 表示同一条知识。
 - `TEST_VERSION` 表示适用的游戏版本。
 - `revision: 1` 表示该知识内容的第一次修订。
 
@@ -160,7 +160,7 @@ AI 引用建议至少记录 `knowledge_id`、游戏版本和 `revision`，以便
 | revision | int | 内容修订号 |
 **测试数据说明：**
 
-当前搜索响应中的 `K001` 为第一阶段联调测试数据。
+当前搜索响应中的 `k001` 为第一阶段联调测试数据。
 联调阶段允许搜索接口返回该测试数据，以便验证搜索与详情接口的关联关系。
 
 正式环境中，搜索接口原则上只返回 `published` 状态的知识，
@@ -173,7 +173,7 @@ AI 引用建议至少记录 `knowledge_id`、游戏版本和 `revision`，以便
   "data": {
     "items": [
       {
-        "knowledge_id": "K001",
+        "knowledge_id": "k001",
         "title": "测试用：李白英雄玩法",
         "type": "hero",
         "summary": "用于验证知识搜索、详情查询和 AI 引用的数据，不代表真实攻略。",
@@ -222,7 +222,7 @@ AI 引用建议至少记录 `knowledge_id`、游戏版本和 `revision`，以便
 
 例如：
 
-`GET /api/v1/knowledge/K001`
+`GET /api/v1/knowledge/k001`
 
 详情成功时返回完整知识数据，包括：
 
@@ -274,7 +274,7 @@ AI 回答引用知识时，使用以下字段定位知识内容：
 
 第一阶段统一测试引用：
 
-- knowledge_id：K001
+- knowledge_id：k001
 - game_version：TEST_VERSION
 - revision：1
 
@@ -382,7 +382,7 @@ OpenViking URI 用于定位 OpenViking 中的资源，不应直接替代对外�
 
 | 字段 | 值 |
 |---|---|
-| knowledge_id | K001 |
+| knowledge_id | k001 |
 | title | 测试用：李白英雄玩法 |
 | type | hero |
 | game_versions | TEST_VERSION |
@@ -395,21 +395,21 @@ OpenViking URI 用于定位 OpenViking 中的资源，不应直接替代对外�
 
 **F：**
 
-- 使用 `K001` 验证搜索接口。
+- 使用 `k001` 验证搜索接口。
 - 从搜索结果中取得 `knowledge_id`。
 - 使用同一个 ID 请求详情接口。
 - 验证搜索列表与详情数据一致。
 
 **C：**
 
-- 使用 `K001` 作为 AI 引用测试知识。
+- 使用 `k001` 作为 AI 引用测试知识。
 - 引用时携带游戏版本 `TEST_VERSION` 和修订号 `1`。
 - 不应只保存知识标题作为引用标识。
 
 **E：**
 
 - 使用统一测试数据模拟知识检索结果。
-- 检索结果中的知识 ID 必须为 `K001`。
+- 检索结果中的知识 ID 必须为 `k001`。
 - 确保检索结果能够对应到同一条知识详情。
 
 **B：**

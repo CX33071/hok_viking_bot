@@ -17,7 +17,7 @@ func TestLoadKnowledgeSample(t *testing.T) {
 		t.Fatalf("解析测试知识数据失败: %v", err)
 	}
 
-	if item.KnowledgeID != "K001" {
+	if item.KnowledgeID != "k001" {
 		t.Errorf("knowledge_id 不正确: got %q", item.KnowledgeID)
 	}
 
