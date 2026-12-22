@@ -1,0 +1,23 @@
+{
+  "knowledge_id": "K001",
+  "title": "测试用：李白英雄玩法",
+  "type": "hero",
+  "summary": "用于验证知识搜索、详情查询和 AI 引用的数据，不代表真实攻略。",
+  "content": {
+    "description": "这是一条仅供项目第一阶段接口联调使用的测试数据。",
+    "skills": [],
+    "gameplay": [],
+    "notes": [
+      "本条内容为测试占位数据，不应作为实际游戏攻略使用。"
+    ]
+  },
+  "source": {
+    "name": "项目第一阶段测试数据"
+  },
+  "game_versions": [
+    "TEST_VERSION"
+  ],
+  "revision": 1,
+  "status": "draft",
+  "updated_at": "2026-12-22T00:00:00Z"
+}
