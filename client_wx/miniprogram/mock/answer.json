@@ -1,4 +1,21 @@
 {
-  "trace_id": "demo-1",
-  "data": { "session_id": "s001", "answer_id": "a001", "knowledge_id": "k001" }
+  "trace_id": "demo-first",
+  "data": {
+    "session_id": "s001",
+    "answer_id": "a001",
+    "conclusion": "等队友能跟上时再进场。",
+    "suggestions": [
+      "先看队友的位置。",
+      "队友还在赶路时，先等他们靠近。"
+    ],
+    "risks": [
+      "独自进场可能与队友脱节。"
+    ],
+    "citations": [
+      {
+        "knowledge_id": "k001",
+        "title": "英雄甲团战示例（测试）"
+      }
+    ]
+  }
 }
