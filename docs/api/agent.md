@@ -26,8 +26,8 @@ agent.Module{
 ```
 
 - B 提供 `ownsSession(ctx, sessionID) (bool, error)`，根据上下文中的可信用户核验会话归属。缺少检查函数时拒绝执行，不允许用客户端传入的用户 ID 代替。
-- [Service.Ask](../../server/internal/agent/service.go) 通过临时 `Lookup` 获取样例来源，只在首问匹配且命中测试知识 k001 时返回固定策略。其他问题或空检索都返回澄清，检索错误直接上报。当前不存储历史、不调用真实模型。
-- 待 #5 发布后接入 E 的 Go 定义和模拟检索，按 #4 样本复核知识 ID、版本及修订号。[服务测试](../../server/internal/agent/service_test.go) 只验证本地替身，尚未完成 #5 联调。
+- [Service.Ask](../../server/internal/agent/service.go) 通过临时 `Lookup` 获取样例来源，只在首问匹配且命中测试知识 k001 时返回固定说明。其他问题或空检索都返回澄清，检索错误直接上报。当前不存储历史、不调用真实模型。
+- [服务测试](../../server/internal/agent/service_test.go) 使用本地替身。PR 2 将接入 E 的固定检索，并对照 D 的详情样例验证引用。
 
 ## HTTP 问答与追问协议（第一阶段提案）
 
@@ -38,8 +38,8 @@ agent.Module{
 | 用户操作 | 方法与路径 | JSON 请求体 | 成功时页面处理 |
 | --- | --- | --- | --- |
 | 新建会话 | `POST /api/v1/ai/sessions` | `{}` | 保存返回的 `session_id`，不产生回答 |
-| 在 s001 首问 | `POST /api/v1/ai/sessions/s001/messages` | `{"question":"英雄甲团战怎么进场？"}` | 追加回答 a001 |
-| 在 s001 追问 | `POST /api/v1/ai/sessions/s001/messages` | `{"question":"如果我方落后呢？"}` | 保留 a001，追加回答 a002 |
+| 在 s001 首问 | `POST /api/v1/ai/sessions/s001/messages` | `{"question":"这篇李白玩法资料能用来学出装吗？"}` | 追加回答 a001 |
+| 在 s001 追问 | `POST /api/v1/ai/sessions/s001/messages` | `{"question":"那他的技能怎么连招？"}` | 保留 a001，追加回答 a002 |
 
 拆开创建与发送会多一次首轮请求，但首问和追问可以复用同一套逻辑。已有会话直接发送消息。创建成功后若发送失败，保留会话 ID，避免重试时重复创建会话。
 
@@ -58,7 +58,7 @@ agent.Module{
 
 空输入按回车或点击发送时，不读取任何 Mock。验证这一行为需检查页面发起请求的次数为零，不能用空回答模拟。
 
-小程序接入按 [F 的说明](../../client_wx/README.md) 操作。首问对应现有 `answer` 场景，其余场景需要 F 注册。G 从请求层返回的业务对象读取 `citations`，点击时传递选中项的 ID。旧占位页直接读取 `result.knowledge_id`，接入新样例时需同步调整。页面不要写死样例 ID 或文件名。
+小程序接入按 [F 的说明](../../client_wx/README.md) 操作。按 [F 的复核意见](https://github.com/shensiying/hok_viking_bot/pull/15#issuecomment-7914229366)，首问与追问分别用 `answer` 和 `follow-up`。G 从 `citations` 读取选中项的 ID，详情页路径建议为 `/pages/detail/index`，待 F 注册。页面不要写死样例 ID 或文件名。
 
 ### 创建会话
 
@@ -72,7 +72,7 @@ agent.Module{
 
 Agent 消息路由也校验直接发来的请求。空白问题返回 HTTP 400，在调用 `Ask` 前结束，不触发检索或生成，不分配回答 ID。该错误仅供接口调用方排查，不作为聊天消息展示。
 
-`POST /api/v1/ai/sessions/{session_id}/messages`。路径中的 `session_id` 为必填非空字符串，由客户端按单个路径段编码。请求体只需必填字符串 `question`，去除首尾空白后不能为空。消息路由暂限制整个请求体最多 1 MiB，问题文本的长度上限待 B 确认。路由将路径 ID 和问题文本组合成 `AskInput`，通过 B 的归属检查后调用 `Ask`。会话 ID 只在路径中传一次，避免请求体与路径冲突。
+`POST /api/v1/ai/sessions/{session_id}/messages`。路径中的 `session_id` 为必填非空字符串，由客户端按单个路径段编码。请求体只需必填字符串 `question`，去除首尾空白后不能为空。消息路由限制整个请求体最多 1 MiB。Agent 去除问题首尾空白后按 Unicode 码点计数，最多 2000 个，内部空格计入长度。例如“李白😀”计 3 个码点。小程序可用 `Array.from(question.trim()).length` 计数。路由将路径 ID 和问题文本组合成 `AskInput`，通过 B 的归属检查后调用 `Ask`。会话 ID 只在路径中传一次，避免请求体与路径冲突。
 
 建议成功返回 HTTP 200。下表定义成功响应的 `data`。所有字段都返回，均不使用 `null`。ID 视为普通字符串，页面不解析其前缀或猜测下一个值。
 
@@ -86,12 +86,16 @@ Agent 消息路由也校验直接发来的请求。空白问题返回 HTTP 400�
 | `citations` | object[] | 只列采用的来源。无引用返回 `[]`，隐藏引用入口 |
 | `citations[].knowledge_id` | string | 非空。点击该项时传给 F 的知识详情页 |
 | `citations[].title` | string | 非空，作为该条引用的显示文字 |
+| `citations[].game_version` | string | 本次引用对应的单个游戏版本，示例为 `TEST_VERSION` |
+| `citations[].revision` | int | 本次引用的内容修订号，示例为 1 |
 
-首问成功示例。知识 ID、标题与内容均为测试占位，待 D 提供正式样本。版本与修订号的对外字段待 D、E 确认。
+按 [D 在 #4 确认的测试样本](https://github.com/shensiying/hok_viking_bot/issues/4#issuecomment-7939950840)，首问引用[统一为小写的 `k001`](https://github.com/shensiying/hok_viking_bot/issues/4#issuecomment-7940182369)（测试用：李白英雄玩法）。该条目为 draft，仅供第一阶段模拟联调，不作为真实攻略依据。知识条目用 `game_versions` 列出适用版本，引用仅记录本次选择的版本。内容更新沿用原 ID，用修订号区分，游戏版本变化不自动增加修订号。
+
+点击引用时只传 `knowledge_id`，按 [D 确认的详情接口](https://github.com/shensiying/hok_viking_bot/pull/15#issuecomment-7950378074) 请求 `GET /api/v1/knowledge/k001`，来源从详情获取。第一阶段不提供历史正文还原。
 
 [agent-first-question.json](examples/agent-first-question.json)
 
-追问成功但缺少支持落后局势的证据时，返回一条可展示的澄清消息。页面仍然允许在 s001 继续发送消息，不沿用 a001 的引用。
+追问成功但缺少连招证据时，返回一条可展示的澄清消息。页面仍然允许在 s001 继续发送消息，不沿用 a001 的引用。
 
 [agent-follow-up.json](examples/agent-follow-up.json)
 
@@ -106,6 +110,7 @@ Go 路由复用 B 的公共响应。成功返回 `{"trace_id":"...","data":{...}
 | 情况 | 建议 HTTP 状态 | 前端处理 |
 | --- | --- | --- |
 | 问题为空串或全为空白 | 400（仅当请求到达后端） | 发送前静默忽略，不提示、不发请求 |
+| 问题超过 2000 个码点 | 400 `invalid_argument`（仅当请求到达后端） | 保留输入，提示超限并阻止发送，不截断问题 |
 | 请求格式错误、缺少问题字段或类型错误 | 400 | 保留输入，按请求异常处理 |
 | 登录失效 | 401 | 引导重新登录 |
 | 无权访问会话、会话不存在 | 404 | 停止向该会话发送，提示返回列表 |
@@ -117,7 +122,7 @@ Go 路由复用 B 的公共响应。成功返回 `{"trace_id":"...","data":{...}
 
 ## 一次提问由谁处理
 
-首问和追问共用一个 Go 业务入口，使用 `Ask(ctx, input) (Answer, error)`。每次调用只处理一条用户消息。会话创建与发送消息分开讨论，进入 Ask 时已有会话 ID。B 与 C 还需确认创建会话的调用方式。
+首问和追问共用一个 Go 业务入口，使用 `Ask(ctx, input) (Answer, error)`。每次调用只处理一条用户消息。按 [B 在 #2 确认的分工](https://github.com/shensiying/hok_viking_bot/issues/2#issuecomment-7974811159)，B 负责创建会话、生成会话 ID 和管理 PostgreSQL 会话索引，C 负责消息问答和生成回答 ID。进入 Ask 时已有会话 ID。第一阶段仅约定创建会话协议。
 
 ```mermaid
 flowchart TD
@@ -131,7 +136,7 @@ flowchart TD
     V -->|"回答或可识别的错误"| B
 ```
 
-B 负责 HTTP 装配、鉴权、会话归属、限流、超时边界和公共响应包装。第一阶段可在测试中直接传入模拟上下文。C 透传 Go 的 `context.Context`，让取消和超时能传到依赖。身份来自 B 的可信上下文，不能由问题文本或客户端指定。Ask 不保存跨请求的用户状态。
+B 负责 HTTP 装配、鉴权、会话归属、限流、整体 HTTP 超时和公共响应包装。接入真实检索和模型后，C 在各自调用处设置超时。第一阶段固定回答无需配置上游超时。第一阶段可在测试中直接传入模拟上下文。C 透传 Go 的 `context.Context`，让取消和超时能传到依赖。身份来自 B 的可信上下文，不能由问题文本或客户端指定。Ask 不保存跨请求的用户状态。
 
 ## 第一阶段的最小实现
 
@@ -179,10 +184,10 @@ B 负责 HTTP 装配、鉴权、会话归属、限流、超时边界和公共响
 
 | 轮次 | 用户消息 | 会话 ID | 回答 ID | 要检查的行为 |
 | --- | --- | --- | --- | --- |
-| 首问 | 英雄甲团战怎么进场？ | s001 | a001 | 展示回答，从引用中的知识 ID 打开详情 |
-| 追问 | 如果我方落后呢？ | s001 | a002 | 沿用会话 ID，为本轮回答分配新 ID，单独核对引用 |
+| 首问 | 这篇李白玩法资料能用来学出装吗？ | s001 | a001 | 展示回答，从引用中的知识 ID 打开详情 |
+| 追问 | 那他的技能怎么连招？ | s001 | a002 | 沿用会话 ID，为本轮回答分配新 ID，单独核对引用 |
 
-两份样例可以预设场景和 ID。不能把示例 ID 硬编码为所有请求的结果，也不能用全局轮次计数判断用户在追问。第一阶段验证消息关联和展示。要知道追问仍指英雄甲，下一阶段需通过 E 的接口读取该用户有权访问的会话历史。若仍无法确定英雄，应先询问用户。
+两份样例可以预设场景和 ID。不能把示例 ID 硬编码为所有请求的结果，也不能用全局轮次计数判断用户在追问。第一阶段验证消息关联和展示。要知道追问仍指李白，下一阶段需通过 E 的接口读取该用户有权访问的会话历史。若仍无法确定英雄，应先询问用户。
 
 ## 证据怎样变成引用
 
@@ -203,14 +208,16 @@ B 负责 HTTP 装配、鉴权、会话归属、限流、超时边界和公共响
 
 本次 PR 只用 `agent.Lookup` 函数注入测试来源。它的签名是 `func(context.Context, agent.AskInput) ([]agent.Citation, error)`，只适用于固定回答演示。这里的 Citation 只有展示字段，无法代替正式检索证据。
 
-E 的 [Issue #5](https://github.com/shensiying/hok_viking_bot/issues/5) 合入后，另开 PR 接入并验证模拟检索。以下为 C 与 E 需要确认的事项。
+E 的 [PR #17](https://github.com/shensiying/hok_viking_bot/pull/17) 已合入 develop。下表列出 PR 2 的接入约定，当前 PR 保留测试替身。
 
-| 项目 | 对接提案 |
+| 项目 | 接入约定 |
 | --- | --- |
-| 定义位置与方法签名 | 以 E 包中发布的 Go 接口与公共类型为准，C 在装配处适配检索能力，不引入 OpenViking SDK 类型 |
-| 入参 | 透传可取消的上下文和可信身份，确认查询文本、会话 ID、游戏版本范围如何传递 |
-| 返回值 | 在证据片段之外保留知识 ID、标题、适用版本和修订号。使用 D 的同一份样本核对详情与引用 |
-| 错误语义 | 无命中返回空列表，超时、取消和其他失败返回可识别错误。用 E 的模拟实现复测有引用与无引用两种情况 |
+| 接口 | 通过 `internal/openviking` 的 `KnowledgeRetriever.Search(ctx, req)` 检索。具体实现由装配方注入，Agent 不依赖厂商 SDK |
+| 入参 | 沿用请求上下文，`SearchRequest` 包含 `Query`、`GameVersion`、`TopK` 和可选的 `Filter`。共享检索不传用户 ID 或会话 ID。会话历史由 `SessionStore` 单独读取 |
+| 返回值 | E 返回 `[]Evidence`。C 仅将本轮采用的证据转为引用，保留知识 ID、标题、游戏版本和修订号。对照 D 的详情样例检查这四个字段 |
+| 错误语义 | 空列表且无错误表示未命中，可返回澄清和空引用。超时、取消及其他检索错误向上传递 |
+
+固定检索按关键词匹配。用完整首问联调时，在测试配置中将别名“李白”映射到 `k001`，验证首问有引用、追问无引用。别名只用于测试，避免把样例映射写入业务逻辑。
 
 与 G 核对首问、追问和引用跳转。页面从被点击的引用读取知识 ID，空列表隐藏入口。更换检索实现或模型时保持页面字段稳定。
 

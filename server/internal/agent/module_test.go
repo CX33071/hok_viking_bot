@@ -17,17 +17,20 @@ import (
 )
 
 func TestMessageRoute(t *testing.T) {
-	const question = `{"question":"英雄甲团战怎么进场？"}`
+	const question = `{"question":"这篇李白玩法资料能用来学出装吗？"}`
 	for _, tc := range []struct {
 		name, user, body string
 		status           int
 		code             string
 	}{
 		{"first", "u1", question, 200, ""},
-		{"follow", "u1", `{"question":"如果我方落后呢？"}`, 200, ""},
+		{"follow", "u1", `{"question":"那他的技能怎么连招？"}`, 200, ""},
 		{"anonymous", "", question, 401, "unauthorized"},
 		{"other user", "u2", question, 404, "not_found"},
 		{"blank", "u1", `{"question":"  "}`, 400, "invalid_argument"},
+		{"2000 code points after trim", "u1", `{"question":"　` + strings.Repeat("问", 1999) + `😀 "}`, 200, ""},
+		{"2001 code points", "u1", `{"question":"` + strings.Repeat("问", 1999) + ` 😀"}`, 400, "invalid_argument"},
+		{"body over 1 MiB", "u1", question + strings.Repeat(" ", 1<<20), 400, "invalid_argument"},
 		{"invalid type", "u1", `{"question":42}`, 400, "invalid_argument"},
 		{"extra body", "u1", question + `{}`, 400, "invalid_argument"},
 		{"spoof user", "u1", `{"question":"问","user_id":"u2"}`, 400, "invalid_argument"},
@@ -50,9 +53,11 @@ func TestMessageRoute(t *testing.T) {
 					case "timeout":
 						return nil, context.DeadlineExceeded
 					case "invalid citation":
-						return []Citation{{"k001", ""}}, nil
+						src := demoCitation()
+						src.Title = ""
+						return []Citation{src}, nil
 					}
-					return []Citation{{"k001", "测试来源"}}, nil
+					return []Citation{demoCitation()}, nil
 				}),
 			}
 			h := httpapi.NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), app.NewRegistry(m))
@@ -86,7 +91,7 @@ func TestMessageRoute(t *testing.T) {
 			if result.Error != nil || a == nil || a.AnswerID == "" || a.SessionID != "s001" || calls != 1 {
 				t.Fatal(w.Body.String())
 			}
-			if tc.name == "first" && (len(a.Citations) != 1 || a.Citations[0].Title != "测试来源") {
+			if tc.name == "first" && (len(a.Citations) != 1 || a.Citations[0] != demoCitation()) {
 				t.Fatal(w.Body.String())
 			}
 			if tc.name == "follow" && (a.Citations == nil || len(a.Citations) != 0) {
@@ -105,7 +110,7 @@ func TestTwoTurns(t *testing.T) {
 			return user.ID == "u1" && id == "s001", nil
 		},
 		Service: New(func(ctx context.Context, in AskInput) ([]Citation, error) {
-			return []Citation{{"other", "无关知识"}, {"k001", "英雄甲团战示例（测试）"}}, nil
+			return []Citation{{KnowledgeID: "other", Title: "无关知识"}, demoCitation()}, nil
 		}),
 	}
 	handler := httpapi.NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), app.NewRegistry(m))
@@ -115,8 +120,8 @@ func TestTwoTurns(t *testing.T) {
 		file, body string
 		status     int
 	}{
-		{"agent-first-question.json", `{"question":"英雄甲团战怎么进场？"}`, 200},
-		{"agent-follow-up.json", `{"question":"如果我方落后呢？"}`, 200},
+		{"agent-first-question.json", `{"question":"这篇李白玩法资料能用来学出装吗？"}`, 200},
+		{"agent-follow-up.json", `{"question":"那他的技能怎么连招？"}`, 200},
 		{"agent-invalid-request.json", `{"question":42}`, 400},
 	} {
 		raw, err := os.ReadFile("../../../docs/api/examples/" + tc.file)

@@ -31,7 +31,7 @@ func (m Module) ask(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Question string `json:"question"`
 	}
-	// Only one small JSON object is expected. The platform owns question length policy.
+	// The byte limit applies to the entire JSON body, including whitespace.
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&body) != nil || dec.Decode(&struct{}{}) != io.EOF {

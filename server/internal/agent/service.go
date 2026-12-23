@@ -7,7 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
+
+const maxQuestionRunes = 2000
 
 type AskInput struct {
 	SessionID string
@@ -15,7 +18,8 @@ type AskInput struct {
 }
 
 func (in AskInput) valid() bool {
-	return strings.TrimSpace(in.SessionID) != "" && strings.TrimSpace(in.Question) != ""
+	question := strings.TrimSpace(in.Question)
+	return strings.TrimSpace(in.SessionID) != "" && question != "" && utf8.RuneCountInString(question) <= maxQuestionRunes
 }
 
 type Answer struct {
@@ -30,14 +34,16 @@ type Answer struct {
 type Citation struct {
 	KnowledgeID string `json:"knowledge_id"`
 	Title       string `json:"title"`
+	GameVersion string `json:"game_version"`
+	Revision    int    `json:"revision"`
 }
 
 var (
-	ErrInvalidInput    = errors.New("agent: missing session ID or question")
+	ErrInvalidInput    = errors.New("agent: invalid session ID or question")
 	ErrInvalidCitation = errors.New("agent: invalid evidence reference")
 )
 
-// Lookup is temporary until #5 publishes the retrieval contract.
+// Lookup supplies test sources until the separate retrieval integration.
 // Only the public source fields are needed for this fixed-answer demo.
 type Lookup func(context.Context, AskInput) ([]Citation, error)
 
@@ -76,9 +82,9 @@ func (s *Service) Ask(ctx context.Context, in AskInput) (Answer, error) {
 
 // Only the demo article supports this canned answer. Ignore unrelated hits.
 func selectDemoEvidence(question string, sources []Citation) map[string]Citation {
-	if question == "英雄甲团战怎么进场？" {
+	if question == "这篇李白玩法资料能用来学出装吗？" {
 		for _, src := range sources {
-			if src.KnowledgeID == "k001" {
+			if src.KnowledgeID == "k001" && src.GameVersion == "TEST_VERSION" && src.Revision == 1 {
 				return map[string]Citation{"e1": src}
 			}
 		}
@@ -96,15 +102,15 @@ type answerDraft struct {
 func fixedDraft(question string, hasEvidence bool) answerDraft {
 	if !hasEvidence {
 		prompt := "现有资料不足以回答这个问题。请补充英雄和具体局势。"
-		if question == "如果我方落后呢？" {
-			prompt = "现有资料不足以判断落后时的进场时机。你们是在守塔，还是在争夺资源？"
+		if question == "那他的技能怎么连招？" {
+			prompt = "目前没有可核实的李白连招资料。你想了解清野还是团战时的连招？"
 		}
 		return answerDraft{conclusion: prompt, suggestions: []string{}, risks: []string{}}
 	}
 	return answerDraft{
-		conclusion:  "等队友能跟上时再进场。",
-		suggestions: []string{"先看队友的位置。", "队友还在赶路时，先等他们靠近。"},
-		risks:       []string{"独自进场可能与队友脱节。"},
+		conclusion:  "这篇李白资料仅用于接口联调，没有可供参考的出装建议。",
+		suggestions: []string{"点击引用查看测试条目。", "学习出装时请查阅适用于当前游戏版本的正式攻略。"},
+		risks:       []string{"将测试数据当作真实攻略可能导致误判。"},
 		evidenceIDs: []string{"e1"},
 	}
 }
@@ -113,7 +119,8 @@ func assemble(sessionID string, draft answerDraft, sources map[string]Citation) 
 	citations := make([]Citation, 0, len(draft.evidenceIDs))
 	for _, id := range draft.evidenceIDs {
 		source, ok := sources[id]
-		if !ok || strings.TrimSpace(source.KnowledgeID) == "" || strings.TrimSpace(source.Title) == "" {
+		if !ok || strings.TrimSpace(source.KnowledgeID) == "" || strings.TrimSpace(source.Title) == "" ||
+			strings.TrimSpace(source.GameVersion) == "" || source.Revision < 1 {
 			return Answer{}, ErrInvalidCitation
 		}
 		citations = append(citations, source)
