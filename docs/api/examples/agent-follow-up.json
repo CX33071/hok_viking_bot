@@ -1,0 +1,11 @@
+{
+  "trace_id": "demo-follow-up",
+  "data": {
+    "session_id": "s001",
+    "answer_id": "a002",
+    "conclusion": "目前没有可核实的李白连招资料。你想了解清野还是团战时的连招？",
+    "suggestions": [],
+    "risks": [],
+    "citations": []
+  }
+}
