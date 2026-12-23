@@ -11,17 +11,18 @@
 
 - **已实现**：`server/internal/openviking` 中的公共类型、五组接口、哨兵错误及
   超时错误链、用户身份解析、`FixedRetriever` 固定检索与相应测试。
-- **固定数据**：复用 D 的统一测试数据 `server/testdata/knowledge/knowledge.json`。
-  该文件不在 `develop` 上，按计划从 `origin/feat/knowledge-init@7c540f6`（PR #16）
-  原样取出；未取入或导入 `internal/knowledge`。适配层是独立边界，当前采用镜像
-  JSON 结构 `KnowledgeRecord`，并由字段对齐测试防止漂移。
+- **固定数据**：直接复用仓库内由 `develop` 跟踪的统一测试数据
+  [knowledge.json](../../server/testdata/knowledge/knowledge.json)（PR #16 已合入）；
+  D 的模型定义见 [internal/knowledge/model.go](../../server/internal/knowledge/model.go)。
+  `internal/openviking` 是独立边界：不导入 `internal/knowledge`，而采用镜像 JSON
+  结构 `KnowledgeRecord`，由字段对齐测试防止漂移；后续可另开小 PR 评估类型别名。
 - **只定义、未实现**：`KnowledgeWriter`、`WriteTaskPoller`、`SessionStore`、
   `MemoryStore`。没有真实 OpenViking 客户端、没有持久化、没有 HTTP 路由，也没有
   修改 `server/go.mod`、`cmd/server/main.go`、`internal/app`、`internal/httpapi`、
   `internal/auth`、`internal/agent` 或 `internal/knowledge`。
-- **协作基线**：`origin/develop@f584a74`；Agent 提案 PR #14 已被计划吸收，本期只在
-  `internal/openviking` 定义 `KnowledgeRetriever` 等契约，后续由 C 在自己的 PR 中
-  适配 `agent.Lookup` 的装配。
+- **协作基线**：当前分支已包含 `develop` 的 PR #16 与后续提交；Agent 提案 PR #14 的
+  接口主干已被本契约吸收，本期只在 `internal/openviking` 定义 `KnowledgeRetriever`
+  等契约，后续由 C 在独立 PR 中适配 `agent.Lookup` 的装配。
 
 ### 未实测清单（置顶）
 
@@ -30,7 +31,7 @@
 | OpenViking 本地/Docker 自托管、账号与 API Key 配置 | **未实测** | 见 §8.1，仓库不含部署文件或真实配置 |
 | 火山引擎托管 OpenViking | **未实测** | 见 §8.2，仅为候选 |
 | Kubernetes / Helm 部署 | **未实测** | 见 §8.3，团队规模下暂不推荐 |
-| 官方 Go SDK 的方法签名、版本兼容、编译与调用 | **未实测** | 见 §8.4，本期未拉取依赖，方法映射依据计划整理的官方资料 |
+| 官方 Go SDK 的方法签名、版本兼容、编译与调用 | **未实测** | 见 §8.4，本期未拉取依赖，方法映射依据官方资料整理 |
 | OpenViking REST 接口字段、版本兼容 | **未实测** | 见 §8.5，仅为候选 |
 | `find`/`search`、tags/filter、`read_content`、limit、score、rerank 行为 | **未实测** | 固定检索的关键词规则不代表真实语义 |
 | `AddResource`/`Write`/`GetTask` 的异步、重试、幂等、更新/下线行为 | **未实测** | 见 §9 |
@@ -40,8 +41,8 @@
 
 **已通过本地自动验证的范围**：固定数据命中与空结果、确定性匹配/过滤/计分/排序、
 TopK、取消与超时错误链、返回值副本隔离、并发安全、身份只来自 `auth.CurrentUser`、
-默认映射校验，以及公共结构体字段回归。复现命令见 §2 与计划 §3.9，结果摘要见
-PR 描述。
+默认映射校验、自定义 mapper 错误脱敏、`server/` 启动目录显式路径，以及公共结构体
+字段回归。复现命令见 §2；完整复测结果见 PR #17。
 
 ## 2. 包位置与快速开始
 
@@ -54,13 +55,16 @@ PR 描述。
 go test ./internal/openviking/ -count=1 -v
 ```
 
-最小调用示例（与 [example_test.go](../../server/internal/openviking/example_test.go)
-中的 godoc 示例一致）：
+### 2.1 包内测试与 godoc 示例（默认包相对路径）
+
+`go test` 会把工作目录设为包目录 `server/internal/openviking`，因此默认
+`FixedOptions{}` 可用于包内测试和 godoc 示例。最小调用示例（与
+[example_test.go](../../server/internal/openviking/example_test.go) 中的 godoc 示例一致）：
 
 ```go
 r, err := openviking.NewFixedRetriever(openviking.FixedOptions{})
 if err != nil {
-    // 默认测试数据缺失或 JSON 无效
+    // 默认测试数据缺失、JSON 无效或记录缺少必要字段
     return err
 }
 
@@ -78,13 +82,71 @@ empty, err := r.Search(ctx, openviking.SearchRequest{Query: "不存在的知识"
 ```
 
 `FixedOptions{}` 的默认 `DataPath` 是相对包的
-`../../testdata/knowledge/knowledge.json`，只适用于测试和 godoc 示例的工作目录。
-生产装配不应依赖工作目录：请通过 `FixedOptions.Items` 显式注入记录；`Items` 非 nil
-（包括空切片）时优先于 `DataPath`，且构造后不持有调用方切片/映射的引用。
+`../../testdata/knowledge/knowledge.json`，**只适用于包内测试和 godoc 示例的工作
+目录**。如果进程从 `server/` 启动，调用 `NewFixedRetriever(FixedOptions{})` 会报
+`no such file or directory`；这不是数据为空，而是默认路径按包目录设计。
 
-注意：`NewFixedRetriever` 的文件读取/JSON 解码失败返回原始包装错误（可能包含本地
-`DataPath`），**不匹配任何哨兵错误**，应作为启动/测试夹具初始化失败处理，不要
-映射为 HTTP 业务错误。哨兵错误只用于运行期检索、身份等契约。
+### 2.2 从 `server/` 启动服务或独立验证（显式 `DataPath`）
+
+`DataPath` 按进程工作目录解析。进程从 `server/` 启动时，显式传入仓库内统一测试数据：
+
+```go
+r, err := openviking.NewFixedRetriever(openviking.FixedOptions{
+    DataPath: "testdata/knowledge/knowledge.json",
+})
+if err != nil {
+    // 文件缺失、JSON 无效，或记录缺少必要字段：作为启动初始化失败处理
+    return err
+}
+
+hits, err := r.Search(ctx, openviking.SearchRequest{
+    Query:       "李白",
+    GameVersion: "TEST_VERSION",
+    TopK:        3,
+})
+// hits[0].KnowledgeID == "k001"
+// hits[0].GameVersion == "TEST_VERSION"
+// hits[0].Revision == 1
+
+empty, err := r.Search(ctx, openviking.SearchRequest{Query: "不存在的知识"})
+// empty 是非 nil 空切片；len(empty) == 0；json.Marshal(empty) == []；err == nil
+```
+
+如果进程工作目录不是 `server/`，应改为服务端配置解析出的绝对/可定位路径，或通过
+`FixedOptions.Items` 显式注入记录；不要依赖当前工作目录。`Items` 非 nil（包括空切片）
+时优先于 `DataPath`，且构造后不持有调用方切片/映射的引用。本期不修改 B 的
+`cmd/server/main.go` 启动入口。
+
+可复现验证（测试临时切到 `server/` 根目录并使用上述显式路径）：
+
+```powershell
+cd server
+go test ./internal/openviking -run '^TestFixedRetrieverExplicitDataPathFromServerRoot$' -count=1 -v
+```
+
+对应测试见 [fixed_test.go:807](../../server/internal/openviking/fixed_test.go#L807)。
+预期日志确认 `cwd=server`、查询“李白”返回 `id=k001 game_version=TEST_VERSION revision=1`，
+查询“不存在的知识”返回 `len=0 json=[]`，例如：
+
+```text
+=== RUN   TestFixedRetrieverExplicitDataPathFromServerRoot
+    fixed_test.go:...: cwd=server; DataPath=testdata/knowledge/knowledge.json; query=李白 -> id=k001 game_version=TEST_VERSION revision=1; query=不存在的知识 -> len=0 json=[]
+--- PASS: TestFixedRetrieverExplicitDataPathFromServerRoot
+```
+
+### 2.3 初始化错误与文件数据校验
+
+`NewFixedRetriever` 的构造阶段错误包括文件读取/JSON 解码失败，以及从文件加载的
+记录缺少必要字段 `knowledge_id` 或 `title`。这些错误可能包含本地 `DataPath`，
+**不匹配任何哨兵错误**，应作为启动/测试夹具初始化失败处理，不要映射为 HTTP 业务
+错误；哨兵错误只用于运行期检索、身份等契约。
+
+必要字段校验只针对从文件加载的 JSON（`DataPath` 或默认文件），`Items` 是装配/测试
+的可信内存注入，不执行文件结构校验。合法的空数组 `[]` 仍表示零数据集并初始化成功；
+误传带 `trace_id`/`data` 包装的 API 示例（如 `docs/api/examples/knowledge-detail.json`）
+会在初始化时报 `validate fixed knowledge data ... missing required field knowledge_id`，
+不会再静默变成“检索为空”。对应回归见
+[fixed_test.go:852](../../server/internal/openviking/fixed_test.go#L852)。
 
 ## 3. 接口速查表
 
@@ -95,15 +157,15 @@ empty, err := r.Search(ctx, openviking.SearchRequest{Query: "不存在的知识"
 
 | 接口 / 入口 | 方法签名 | 提供方 | 使用方 | 当前状态与代码 |
 | --- | --- | --- | --- | --- |
-| `KnowledgeRetriever` | `Search(ctx context.Context, req SearchRequest) ([]Evidence, error)` | 当前 `FixedRetriever`；未来真实 Client 适配器 | C（`internal/agent`）经装配使用；只依赖接口 | **已实现固定检索**：[interfaces.go:10-12](../../server/internal/openviking/interfaces.go#L10-L12)、[fixed.go:184](../../server/internal/openviking/fixed.go#L184) |
+| `KnowledgeRetriever` | `Search(ctx context.Context, req SearchRequest) ([]Evidence, error)` | 当前 `FixedRetriever`；未来真实 Client 适配器 | C（`internal/agent`）经装配使用；只依赖接口 | **已实现固定检索**：[interfaces.go:10-12](../../server/internal/openviking/interfaces.go#L10-L12)、[fixed.go:189](../../server/internal/openviking/fixed.go#L189) |
 | `KnowledgeWriter` | `UpsertKnowledge(ctx, KnowledgeWriteInput) (KnowledgeWriteReceipt, error)`；`DeleteKnowledge(ctx, knowledgeID string) (KnowledgeWriteReceipt, error)` | 未来真实 OpenViking 适配器，经 D 的发布流程/同步 worker 调用 | D、同步/运营 worker | **仅定义，未实现**：[interfaces.go:16-19](../../server/internal/openviking/interfaces.go#L16-L19) |
 | `WriteTaskPoller` | `TaskStatus(ctx context.Context, taskID string) (TaskStatus, error)` | 未来真实适配器 | outbox worker / 补偿任务 | **仅定义，未实现**：[interfaces.go:23-25](../../server/internal/openviking/interfaces.go#L23-L25) |
 | `TaskStatus` | `TaskPending`、`TaskRunning`、`TaskCompleted`、`TaskFailed` → `pending`/`running`/`completed`/`failed` | 本包类型 | 写入任务调用方 | **已定义**：[interfaces.go:28-35](../../server/internal/openviking/interfaces.go#L28-L35) |
 | `SessionStore` | `AppendMessage(ctx, sessionID string, msg Message) (MessageReceipt, error)`；`ListMessages(ctx, sessionID string, page HistoryPage) (MessagePage, error)` | 未来 B 的 HTTP/会话边界与 E 的适配实现共同提供 | B、C | **仅定义，未实现**（无 stub）：[interfaces.go:45-48](../../server/internal/openviking/interfaces.go#L45-L48) |
 | `MemoryStore` | `ListMemories(ctx context.Context, query MemoryQuery) ([]Memory, error)` | 未来 B 的授权边界与 E 的记忆适配实现共同提供 | B、C | **仅定义，未实现**（无 stub）：[interfaces.go:55-57](../../server/internal/openviking/interfaces.go#L55-L57) |
-| `UserIDMapper` | `Map(internalUserID string) (string, error)` | 默认校验实现 `NewDefaultUserIDMapper()`；后续可替换为映射表 | 会话/记忆及未来真实适配器 | **已定义**：[identity.go:28-45](../../server/internal/openviking/identity.go#L28-L45) |
-| `CallerFromContext` | `CallerFromContext(ctx context.Context, mapper UserIDMapper) (Caller, error)` | 本包 | 会话/记忆及其他需要可信身份的未来实现 | **已实现身份解析**：[identity.go:57-79](../../server/internal/openviking/identity.go#L57-L79) |
-| `NewFixedRetriever` / `FixedRetriever.Search` | `NewFixedRetriever(opts FixedOptions) (*FixedRetriever, error)`；`Search(ctx, req) ([]Evidence, error)` | 本包固定数据实现 | 当前仅用于 C 的接口联调；未来在装配处替换为真实适配器 | **已实现**：[fixed.go:135](../../server/internal/openviking/fixed.go#L135) |
+| `UserIDMapper` | `Map(internalUserID string) (string, error)` | 默认校验实现 `NewDefaultUserIDMapper()`；后续可替换为映射表 | 会话/记忆及未来真实适配器 | **已定义**：[identity.go:28-60](../../server/internal/openviking/identity.go#L28-L60) |
+| `CallerFromContext` | `CallerFromContext(ctx context.Context, mapper UserIDMapper) (Caller, error)` | 本包 | 会话/记忆及其他需要可信身份的未来实现 | **已实现身份解析与错误脱敏**：[identity.go:71-93](../../server/internal/openviking/identity.go#L71-L93) |
+| `NewFixedRetriever` / `FixedRetriever.Search` | `NewFixedRetriever(opts FixedOptions) (*FixedRetriever, error)`；`Search(ctx, req) ([]Evidence, error)` | 本包固定数据实现 | 当前仅用于 C 的接口联调；未来在装配处替换为真实适配器 | **已实现**：[fixed.go:140](../../server/internal/openviking/fixed.go#L140) |
 
 设计约束：`KnowledgeRetriever` 只有这一种检索签名，`FixedRetriever` 已用编译期断言
 实现它；真实适配器必须保持同一签名，调用方不需要导入 OpenViking SDK。
@@ -112,8 +174,11 @@ empty, err := r.Search(ctx, openviking.SearchRequest{Query: "不存在的知识"
 
 ### 4.1 `Evidence` 与 D 模型、AI 引用、候选 OpenViking 元数据
 
-D 的 `KnowledgeItem` 取自 `origin/feat/knowledge-init@7c540f6`。固定检索镜像为
-[KnowledgeRecord](../../server/internal/openviking/fixed.go#L40-L56)，公开证据为
+D 的 `KnowledgeItem` 定义在
+[server/internal/knowledge/model.go](../../server/internal/knowledge/model.go)，统一
+测试数据见 [server/testdata/knowledge/knowledge.json](../../server/testdata/knowledge/knowledge.json)
+（由 PR #16 合入 `develop`）。固定检索镜像为
+[KnowledgeRecord](../../server/internal/openviking/fixed.go#L42-L58)，公开证据为
 [Evidence](../../server/internal/openviking/model.go#L36-L57)。
 
 | `Evidence` 字段 | D `KnowledgeItem` / 固定记录来源 | AI 引用 | OpenViking 元数据/tag 候选（**未实测**） |
@@ -129,7 +194,7 @@ D 的 `KnowledgeItem` 取自 `origin/feat/knowledge-init@7c540f6`。固定检索
 | `Score float64` | 固定实现按 §5 确定性计算 | 不得作为引用定位字段 | 真实检索相关性/分数语义与是否可为 0 **未实测**；调用方不得依赖 |
 
 `Evidence` 不含 `URI`、`AccountID`、`TaskID`、`Vector`、`SessionID` 或 `UserID`；
-字段集合由 [identity_test.go](../../server/internal/openviking/identity_test.go#L195-L282)
+字段集合由 [identity_test.go](../../server/internal/openviking/identity_test.go#L226-L313)
 的反射测试保护。D 的 `game_versions`（候选版本列表）、`status`、`updated_at`
 未进入 `Evidence`：前者用于选择本条的 `GameVersion`，后两者分别属于后续发布态
 约束与元数据，不在固定检索证据中暴露。
@@ -175,7 +240,7 @@ flat+tags）只是候选（**未实测**），不得从内部 URI 推导公共�
 
 ### 4.4 固定实现的正文渲染与 `k001` 示例
 
-[renderContent](../../server/internal/openviking/fixed.go#L451-L579) 只用于固定
+[renderContent](../../server/internal/openviking/fixed.go#L472-L600) 只用于固定
 检索的 `Evidence.Content`：识别 `content` 对象的 `description`（字符串）、
 `skills`、`gameplay`、`notes`（字符串或条目数组），空数组跳过；条目对象优先取
 `name`/`title` 与 `description`/`content`/`summary`/`effect`/`text`，提取不到时
@@ -217,7 +282,7 @@ D 的 `k001`（`content` 的 `skills`、`gameplay` 为空数组）渲染为：
   待 D 补充后装配层可填充。固定数据缺失该字段时该记录一律不匹配。
 
 **不包含 `UserID` 或 `SessionID`**：[SearchRequest](../../server/internal/openviking/model.go#L22-L32)
-没有这两个字段，反射回归见 [identity_test.go](../../server/internal/openviking/identity_test.go#L195-L282)。
+没有这两个字段，反射回归见 [identity_test.go](../../server/internal/openviking/identity_test.go#L226-L313)。
 共享知识检索保持无会话、确定性：候选真实实现映射到无会话的 `find`，而不是带
 `session_id` 的 `search`；该映射及效果**未实测**。`Search` 不要求登录，匿名可用；
 固定实现不读取或按身份过滤，context 带认证用户时结果与匿名相同。
@@ -249,12 +314,12 @@ D 的 `k001`（`content` 的 `skills`、`gameplay` 为空数组）渲染为：
 
 ### 5.3 `FixedOptions` 与可选别名
 
-见 [FixedOptions / fixed.go](../../server/internal/openviking/fixed.go#L67-L84) 与
+见 [FixedOptions / fixed.go](../../server/internal/openviking/fixed.go#L68-L88) 与
 [DefaultTopK / MaxTopK](../../server/internal/openviking/fixed.go#L15-L28)：
 
 | 字段 | 说明 |
 | --- | --- |
-| `DataPath string` | 从 JSON 文件加载，支持单个对象（D 的 `knowledge.json`）或对象数组；为空且 `Items==nil` 时使用包相对默认路径 |
+| `DataPath string` | 按进程工作目录解析并从 JSON 文件加载，支持单个对象（D 的 `knowledge.json`）或对象数组；从 `server/` 启动用 `testdata/knowledge/knowledge.json`；为空且 `Items==nil` 时使用包相对默认路径（仅包内测试/示例）。文件内每条记录须有非空 `knowledge_id` 与 `title`，`[]` 是合法零数据集；误传 API 包装 JSON 会初始化失败 |
 | `Items []KnowledgeRecord` | 显式注入固定数据；非 nil 优先于 `DataPath`，空切片表示合法空数据集；`nil` 才读文件 |
 | `TopK int` | 覆盖检索器默认值；`<=0` 用 `DefaultTopK`，`>MaxTopK` 截到 20；只影响 `req.TopK<=0` |
 | `Now func() time.Time` | 为未来测试预留，当前固定检索不使用时间、不参与排序 |
@@ -264,7 +329,7 @@ D 的 `k001`（`content` 的 `skills`、`gameplay` 为空数组）渲染为：
 `Aliases: map[string][]string{"英雄甲团战怎么进场？": {"k001"}}`。不配置时不存在
 该问答映射，也没有默认拼音、同义词或向量召回。
 
-`FixedKnowledge{Items []KnowledgeRecord}` 是计划保留的固定知识内存快照类型，
+`FixedKnowledge{Items []KnowledgeRecord}` 是保留的固定知识内存快照类型，
 当前没有公开 API 接受或返回它；`NewFixedRetriever` 从显式 `Items` 或 JSON 文件
 取得记录后，会复制并预处理为上述只读检索形式，不把内部快照暴露给调用方修改。
 
@@ -274,8 +339,9 @@ D 的 `k001`（`content` 的 `skills`、`gameplay` 为空数组）渲染为：
 
 定义见 [errors.go](../../server/internal/openviking/errors.go#L11-L35)。运行期
 契约对外使用这些哨兵，调用方用 `errors.Is`；运行期错误文本不拼接 BaseURL、API Key、
-资源 URI 或供应商原始错误码。`NewFixedRetriever` 的构造阶段读取/解码错误是例外：
-它们原样包装标准库错误并可能带本地路径，不匹配哨兵，应作为启动/夹具失败处理。
+资源 URI、原始 mapper 错误或供应商原始错误码。`NewFixedRetriever` 的构造阶段
+读取/解码/必要字段校验错误是例外：它们可能带本地路径，不匹配哨兵，应作为启动/
+夹具失败处理。
 
 | 哨兵错误 | 含义 / 触发条件 | HTTP 公共错误码候选（B 后续决定） |
 | --- | --- | --- |
@@ -286,6 +352,16 @@ D 的 `k001`（`content` 的 `skills`、`gameplay` 为空数组）渲染为：
 | [`ErrUnavailable`](../../server/internal/openviking/errors.go#L30) | 连接失败、5xx、限流耗尽或未配置实现；本期仅定义（nil `FixedRetriever` 也会返回该哨兵包装） | 建议新增 503 `service_unavailable`，见下 |
 | [`ErrUpstream`](../../server/internal/openviking/errors.go#L34) | 未分类供应商业务错误；真实映射不在本期代码中 | 500 `internal_error` |
 | 无新哨兵：`context.Canceled` | 调用方主动取消，**原样透传**，不映射成超时/504 | 由调用链按取消处理 |
+
+**自定义 mapper 错误脱敏**：`CallerFromContext` 不把 `mapper.Map` 返回的原始
+`err.Error()` 拼接进对外错误。自定义 mapper 失败时公共错误文本固定为
+`openviking: map user id: mapper failed`；原始错误只保存在内部 `Unwrap` 链中，
+`errors.Is`/`errors.As` 分类能力保留。即使原始错误含虚拟用户 ID、上游地址或其他
+内部细节，也不会进入调用方看到的错误文本；回归测试
+[identity_test.go:103-131](../../server/internal/openviking/identity_test.go#L103-L131)
+使用含 `test-only-42` 的原始错误验证该边界。默认映射器校验失败仍可通过
+`errors.Is(err, ErrInvalidArgument)` 识别，自定义 mapper 包装的分类哨兵也仍可通过
+`errors.Is` 判断。
 
 `contextError` 的映射见 [errors.go:42-55](../../server/internal/openviking/errors.go#L42-L55)：
 
@@ -320,7 +396,7 @@ context.DeadlineExceeded)` 定义，因此任一上层 `%w` 包装后仍可同�
 ### 6.2 后续真实适配器的错误映射约定（未实测）
 
 以下仅写入文档，**本期代码没有实现真实映射**。官方 SDK `Error{Code, Message,
-Details, StatusCode}` 等字段与上游返回码均基于计划整理的官方资料，**未实测**：
+Details, StatusCode}` 等字段与上游返回码均基于官方资料整理，**未实测**：
 
 | 候选上游情况（**未实测**） | 本包对外哨兵 |
 | --- | --- |
@@ -367,7 +443,7 @@ type MemoryStore interface {
 | `HistoryPage` | `Limit`、`BeforeMessageID` | 游标式分页，避免追加日志上 offset 漂移。`Limit<=0` 默认 `DefaultHistoryLimit=20`，上限 `MaxHistoryLimit=100`；为空的历史列表也应返回可序列化空切片。相关常量见 [model.go:119-124](../../server/internal/openviking/model.go#L119-L124) |
 | `MessagePage` | `Messages`、`NextCursor`、`HasMore` | 本页消息、下一页游标与是否还有更早消息；`NextCursor` 由实现生成，调用方不自行猜测（Q6） |
 | `MemoryCategory` | `profile`、`preferences`、`entities`、`events`、`experiences` | 与总体设计记忆分类一致；常量名为 `MemoryCategory*` |
-| `MemoryQuery` | `Query`、`Categories`、`Limit` | `Categories` 非空时按类别筛选；`Limit` 默认/上限由后续实现约定（计划未冻结，本期不发明语义）；**不含 UserID** |
+| `MemoryQuery` | `Query`、`Categories`、`Limit` | `Categories` 非空时按类别筛选；`Limit` 默认/上限由后续实现约定（本期未冻结，不发明语义）；**不含 UserID** |
 | `Memory` | `MemoryID`、`Category`、`Summary`、`Content`、`UpdatedAt`、`Confidence` | 供应商中立视图；**不含 URI**，`MemoryID` 供应商中立，真实生成规则待定（Q9） |
 
 ### 7.2 身份、会话 ID 与记忆作用域来源
@@ -375,7 +451,7 @@ type MemoryStore interface {
 | 输入 | 唯一可信来源 | 规则 |
 | --- | --- | --- |
 | 当前认证用户 | `auth.CurrentUser(ctx)`：B 的认证边界用 `auth.WithCurrentUser` 写入、`httpapi.RequireUser` 保护 HTTP | 适配层每次调用都从 `ctx` 读取，不信任请求体、查询参数、请求头或任意自定义 context 值 |
-| OpenViking `user_id` | `CallerFromContext(ctx, mapper)` 读取 `auth.User.ID` 后经 `UserIDMapper.Map` 映射得到 `Caller.OpenVikingUserID` | 无用户/空 ID → `ErrUnauthenticated`；mapper 为 nil 时使用默认恒等校验 `^[a-zA-Z0-9_.@-]{1,128}$`；非法 ID → `ErrInvalidArgument`；自定义 mapper 错误保留 `errors.Is` 链；自定义 mapper 返回空/全空白 → 包装 `ErrUnauthenticated`。真实 OpenViking ID 校验、映射表与生命周期**未实测** |
+| OpenViking `user_id` | `CallerFromContext(ctx, mapper)` 读取 `auth.User.ID` 后经 `UserIDMapper.Map` 映射得到 `Caller.OpenVikingUserID` | 无用户/空 ID → `ErrUnauthenticated`；mapper 为 nil 时使用默认恒等校验 `^[a-zA-Z0-9_.@-]{1,128}$`；非法 ID → `ErrInvalidArgument`；自定义 mapper 错误对外固定为 `openviking: map user id: mapper failed`，不暴露原始文本但保留 `errors.Is` 链；自定义 mapper 返回空/全空白 → 包装 `ErrUnauthenticated`。真实 OpenViking ID 校验、映射表与生命周期**未实测** |
 | 会话 ID | B 的会话索引创建并核验归属（`OwnsSession` 属 B/C 侧边界），由 C 显式传入 `AppendMessage`/`ListMessages` 的 `sessionID` | 适配层**不生成** `sessionID`；空 ID → `ErrInvalidArgument`；不做越权归属判断（B/C 已核验），但真实适配器内部须将 ID 作为路径段安全编码。会话隔离**未实测** |
 | 记忆作用域 | 同上的 `CallerFromContext` 映射结果；未来 `MemoryStore` 必须用它限定查询/读写 | `MemoryQuery` 不含 `UserID`，调用方不能指定目标用户；真实按用户隔离/删除能力**未实测** |
 | 认证凭据 / 服务地址 | 仅服务端配置/密钥系统，由后续真实 Client 的 `Config`/环境注入 | 不进入任何接口参数、请求类型、返回值或错误文本；候选环境变量见 §8.6（**未实测**） |
@@ -386,7 +462,7 @@ session_id**。`SessionStore` 的 `sessionID` 是独立显式参数，不是伪�
 入口。`identity_test.go` 通过反射锁定这些结构体字段，并用仅含伪造 `user_id`
 context 值的用例证明它不能替代 `auth.CurrentUser`。
 
-安全边界：计划默认的正则只校验字符集/长度，`"."`、`".."` 等值也满足正则，
+安全边界：默认映射器采用的正则只校验字符集/长度，`"."`、`".."` 等值也满足正则，
 **字符集校验不是路径穿越防护**。真实适配器不得把 `OpenVikingUserID` 或
 `sessionID` 直接拼接进 URI，必须作为路径段安全编码（或在后续映射器/适配层额外
 拒绝危险值）；该加固与真实 OpenViking 路径行为**未实测**。
@@ -396,7 +472,7 @@ context 值的用例证明它不能替代 `auth.CurrentUser`。
 | 参与方 | 后续需要提供或执行 |
 | --- | --- |
 | B | 继续作为唯一认证边界写入 `auth.User`；在会话索引维护会话创建与归属核验，为 C/适配层提供 **`OwnsSession`** 的已核验结果；在 HTTP/授权边界提供当前用户作用域的 **`Memories`** 能力（查询/管理接口与元数据），不得让客户端直接指定 `user_id`。本期不改 B 模块，不新增 HTTP 路由 |
-| C | 当前只在装配处使用 `KnowledgeRetriever`；后续按 PR 计划在回答成功后按顺序追加 `user` 与 `assistant` 两条消息（`AppendMessage`），传入 B 已核验归属的 `sessionID`；历史通过 `ListMessages` 的游标读取，记忆查询通过 `MemoryStore.ListMemories`，不自行构造 `user_id`。本期不改 `internal/agent` |
+| C | 当前只在装配处使用 `KnowledgeRetriever`；后续接入时在回答成功后按顺序追加 `user` 与 `assistant` 两条消息（`AppendMessage`），传入 B 已核验归属的 `sessionID`；历史通过 `ListMessages` 的游标读取，记忆查询通过 `MemoryStore.ListMemories`，不自行构造 `user_id`。本期不改 `internal/agent` |
 | 未来会话/记忆适配器（E 与 B 协作） | 在 `internal/openviking` 接口后实现真实或测试替身：入口先 `CallerFromContext`，校验空 `sessionID`/角色，再调用真实后端；仅使用映射后的用户 ID 限定访问。OpenViking 的 `CreateSession`/`AddMessage`/`GetSessionContext`/`SearchContext` 等映射**未实测** |
 
 当前没有真实的会话/记忆存取、持久化或隔离实现；以上职责与调用时机是下一阶段
@@ -404,7 +480,7 @@ context 值的用例证明它不能替代 `auth.CurrentUser`。
 
 ## 8. 部署与 Go 接入候选方案（全部未实测）
 
-> **整节均为依据计划整理的官方资料/工程候选，未部署、未拉取 SDK、未编译调用、
+> **整节均为依据官方资料整理的候选方案/工程判断，未部署、未拉取 SDK、未编译调用、
 > 未做隔离测试，全部「未实测」。** 本节不构成当前代码能力或选型承诺；实际版本、
 > 接口、默认端口、鉴权头与费用等均以真实部署验证为准。本期未修改 `go.mod`（仍为
 > 纯标准库，Go 1.26），未新增任何配置或部署文件。
@@ -433,7 +509,7 @@ context 值的用例证明它不能替代 `auth.CurrentUser`。
 
 ### 8.4 Go 接入候选 1：官方 Go SDK（未实测）
 
-计划整理的资料指向官方 HTTP 客户端 `github.com/volcengine/OpenViking/sdk/go`
+依据官方资料整理的候选 SDK 为 HTTP 客户端 `github.com/volcengine/OpenViking/sdk/go`
 （官方资料标注 `go 1.22`，**未实测**）。**本期不引入该依赖**；当前
 `internal/openviking` 的生产依赖仅为标准库与 `internal/auth`。以下为候选方法
 映射，签名、选项字段、返回值与行为全部**未实测**，实际编码前须重新核对官方版本：
@@ -457,7 +533,7 @@ context 值的用例证明它不能替代 `auth.CurrentUser`。
 
 - 候选方式：仅用标准库调用 OpenViking REST，例如 `/api/v1/search/find`、
   `/api/v1/resources/...`、`/api/v1/sessions/...`、`/api/v1/search/search`
-  （路径依据计划整理的资料，**未实测**）。
+  （路径依据官方资料整理，**未实测**）。
 - 优点：不增加第三方依赖、请求/错误映射可控；代价：需自维护字段、认证头、分页与
   上游版本兼容，测试成本较高。选型仍待评测，**未实测**。
 
@@ -489,7 +565,7 @@ context 值的用例证明它不能替代 `auth.CurrentUser`。
 | 共享知识与个人记忆混淆（**未实测**） | 同时检索共享资源与个人记忆是否会混淆引用或污染权限？`SearchContext` quotas 如何分域？当前假设是知识、记忆分别调用、不混用多桶结果 | 构造共享知识与个人记忆相似主题的数据，分别调用并核对结果来源、引用字段和权限；真实配置下验证 quotas/资源类型过滤 | E + C |
 | 版本/修订过滤（**未实测**） | 上游 tags/filter 语法能否精确表达 `game_version`、`revision`、`knowledge_id`、`type`？路径用分层 `viking://resources/wzry/<type>/<knowledge_id>/<game_version>/<revision>` 还是 flat+tags？多版本主版本取哪个？ | 写入多版本/多修订/多类型样本，逐项查询并核对命中；测试更新/下线旧版本是否仍被召回；记录上游实际支持的过滤字段与限制 | D + E |
 | 写入异步性（**未实测**） | `AddResource` 返回 task_id 后何时可查询/可重试/幂等？失败重试是否重复写入？更新与下线如何排除旧版本？ | 对真实服务注入重复 Upsert、超时/重试、进程崩溃后轮询，核对任务状态、资源版本与重复条目；定义 outbox 补偿与幂等键 | E + D |
-| 正文渲染与对齐（**未实测**） | D 的结构化 `content` 由谁渲染成检索文本？各知识类型 schema 是否需要专用渲染？是否由 D 提供 `rendered_text` 或 `hero_id`？ | 收集各类型样本，比较固定渲染、D 渲染与真实模型检索质量；评审 D 新增 `hero_id`/`rendered_text`；PR #16 合入后评估将镜像替换为类型别名 | D + E |
+| 正文渲染与对齐（**未实测**） | D 的结构化 `content` 由谁渲染成检索文本？各知识类型 schema 是否需要专用渲染？是否由 D 提供 `rendered_text` 或 `hero_id`？ | 收集各类型样本，比较固定渲染、D 渲染与真实模型检索质量；评审 D 新增 `hero_id`/`rendered_text`；另开小 PR 评估将镜像替换为类型别名或引入 D 渲染函数 | D + E |
 | `find` vs `search`（**未实测**） | 共享知识假设用无会话 `find`，真实结果质量、`read_content` 返回字段、`limit` 上限、分页/`node_limit`、score 语义如何？是否需要 rerank/embedding 模型？ | 对同一查询对照 `find` 与带/不带 session 的 `search`，评估准确性、延迟、确定性与引用完整性；核对官方分页/节点上限并做容量测试 | E + C |
 | 超时/重试/限流（**未实测**） | 默认超时值多少？是否自动重试（尤其 Write 幂等）？5xx/429/网络错误如何分类与退避？ | 用故障注入/代理模拟延迟、断连、429、5xx、半开连接；记录重试次数、延迟分位、幂等与错误映射；评审超时配置与上下文取消传播 | E + B |
 | 自托管资源开销（**未实测**） | embedding/VLM 模型成本、延迟、显存/内存与存储备份如何？持久化数据如何恢复？ | 在目标硬件压测不同知识与会话规模，记录吞吐/延迟/成本；演练持久卷快照、恢复与滚动升级；与托管方案比较 | E + 运维/部署负责人 |
@@ -503,15 +579,15 @@ context 值的用例证明它不能替代 `auth.CurrentUser`。
    保留 `FixedRetriever` 作为无外部依赖的契约测试替身。
 3. **会话与记忆**：与 B/C 确认 `OwnsSession`、`Memories`、游标分页和追加时机，
    再实现真实适配器并与 B 的授权边界联调；必须用跨用户测试证明隔离（未实测）。
-4. **D 模型合入后复核**：PR #16 合入 `develop` 后复核字段对齐测试；另开小 PR 决定
-   保留镜像结构还是改为 `internal/knowledge` 类型别名，并补充 `hero_id`/正文渲染
-   约定。任何真实部署、SDK 调用或隔离结论在验证前都保持「未实测」。
+4. **D 模型对齐复核**：PR #16 已合入 `develop`，当前由字段对齐测试约束镜像结构；
+   后续另开小 PR 决定保留镜像还是改为 `internal/knowledge` 类型别名，并补充
+   `hero_id`/正文渲染约定。任何真实部署、SDK 调用或隔离结论在验证前都保持「未实测」。
 
 ## 10. 协作确认记录与变更记录
 
 ### 10.1 Q1–Q10 采用结果
 
-按任务要求，**全部按计划默认实施，不等待确认，不构成阻塞**。下表记录默认决策与
+本 PR 的契约均按既定默认决策实施，**不等待确认，不构成阻塞**。下表记录默认决策与
 后续确认方；涉及真实 OpenViking 的能力仍均未实测。
 
 | # | 问题摘要 | 本期采用默认 / 实现结果 | 需确认方 | 状态 |
@@ -529,16 +605,22 @@ context 值的用例证明它不能替代 `auth.CurrentUser`。
 
 ### 10.2 协作说明与仓库现状记录
 
-- **基线**：`feat/openviking-init` 基于 `origin/develop@f584a74`；未修改计划文件与
-  原有分工表，未修改任何受保护目录/入口，未引入第三方依赖，未 `git push`、
-  未创建 PR。
-- **PR #16（D）未合入**：`internal/knowledge` 与 `knowledge.json` 不在 `develop`。
-  按计划只从 `origin/feat/knowledge-init@7c540f6` 原样取出统一测试数据（git blob
-  `8fbb73c11cab7cbebbe946c57ca1ed0c7e7de4db`），不导入未合并的 D 包；风险由字段
-  对齐测试与 PR #16 合入后的复核 §9.2 缓解。未发现需要变更设计的仓库冲突。
-- **PR #14（C）提案**：其 `SearchRequest`/`Evidence` 主干已被计划吸收并向后兼容
+- **基线与范围**：`feat/openviking-init` 基于已合入 PR #16 的 `develop`；未修改
+  `server/go.mod` 或任何受保护目录/入口，未引入第三方依赖，也未提交本地交接/评审
+  记录文件。
+- **PR #16（D）已合入**：`internal/knowledge` 与
+  [统一测试数据](../../server/testdata/knowledge/knowledge.json) 已由 `develop` 跟踪；
+  本 PR 直接引用仓库内测试数据，不再另行复制或维护测试数据副本。适配层仍保留内部
+  镜像 `KnowledgeRecord` 而不导入 D 包，由字段对齐测试对照
+  [D 的模型](../../server/internal/knowledge/model.go) 防止漂移；后续另开小 PR 评估
+  类型别名。未发现需要变更设计的仓库冲突。
+- **PR #14（C）提案**：其 `SearchRequest`/`Evidence` 主干已被本契约吸收并向后兼容
   扩展 `Type/Summary/Source/Score/Filter`；本期不改 `internal/agent`，后续由 C 在
-  装配处适配 `Lookup`。
+  独立 PR 的装配处适配 `Lookup`。
+- **PR #17（本 PR）复审修订**：按复审意见补充 `server/` 启动目录的初始化示例与
+  可复现测试、自定义 mapper 原始错误脱敏与回归测试、文件加载必要字段校验，并刷新
+  PR #16 合入状态、数据来源及本文代码锚点；Mock 仍保持简单确定性规则，不引入真实
+  OpenViking 或扩展评分模型。
 - **B 的公共错误码**：`docs/api/README.md` 尚无 `service_unavailable`，因此只在
   §6.1 作为提案记录，未擅自修改 B 的公共文档或实现；其余错误按现有公共码映射。
 - **权限边界**：会话归属、会话 ID 生成、记忆授权由 B/C 后续边界负责；本期只冻结
@@ -548,4 +630,5 @@ context 值的用例证明它不能替代 `auth.CurrentUser`。
 
 | 日期 | 版本 | 变更 |
 | --- | --- | --- |
-| 2026-12-22 | 初始阶段 1 | 新增 `internal/openviking` 公共类型、五组接口、错误与超时链、身份解析、`FixedRetriever` 及测试；从 D 分支 7c540f6 原样取入统一测试数据；新增本文记录契约、字段映射、候选接入方案与未实测待验证事项 |
+| 2026-12-22 | 初始阶段 1 | 新增 `internal/openviking` 公共类型、五组接口、错误与超时链、身份解析、`FixedRetriever` 及测试；复用 D 的统一测试数据 `knowledge.json`（PR #16 已合入，现由仓库 `develop` 跟踪）；新增本文记录契约、字段映射、候选接入方案与未实测待验证事项 |
+| 2026-12-23 | PR #17 复审修订 | 补充从 `server/` 启动时显式 `DataPath` 的示例、可复现测试与文件结构校验；自定义 mapper 错误改为固定安全描述并保留 `errors.Is` 分类，新增含虚拟用户 ID 原始错误的回归测试；更新 PR #16 已合入、数据来源、协作记录与代码行号锚点 |

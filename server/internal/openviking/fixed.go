@@ -18,8 +18,9 @@ const (
 	// MaxTopK 是单次检索允许的最大条数；更大的 TopK 会被截断到该值。
 	MaxTopK = 20
 
-	// defaultKnowledgeDataPath 仅在测试/示例的包工作目录下可用。生产装配应通过
-	// FixedOptions.Items 显式注入，不依赖工作目录。
+	// defaultKnowledgeDataPath 相对于包目录，仅在 go test/godoc 等包内工作目录下可用。
+	// 从 server/ 启动进程时应显式传入 DataPath: "testdata/knowledge/knowledge.json"；
+	// 其他工作目录或生产装配应注入 Items，或使用按进程工作目录解析的配置路径。
 	defaultKnowledgeDataPath = "../../testdata/knowledge/knowledge.json"
 
 	titleMatchWeight   = 2.0
@@ -28,7 +29,8 @@ const (
 )
 
 // KnowledgeRecord 是固定检索使用的知识记录，字段与 D（internal/knowledge）的
-// KnowledgeItem JSON 模型对齐，但不导入尚未合入 develop 的 D 包。
+// KnowledgeItem JSON 模型对齐。当前保留本包自己的镜像结构而不导入 D 包，以保持
+// 适配层独立边界；D 模型变更由字段对齐测试发现。
 //
 // 除 D 的通用字段外，它兼容以下可选扩展字段：
 //   - hero_id / hero_ids：供 SearchFilter.HeroID 精确匹配；
@@ -65,9 +67,11 @@ type FixedKnowledge struct {
 
 // FixedOptions 配置 FixedRetriever。
 type FixedOptions struct {
-	// DataPath 为非空时从该路径读取 D 格式的 JSON（单个对象或对象数组）。
+	// DataPath 为非空时按进程工作目录解析并读取 D 格式的 JSON（单个对象或对象数组）；
+	// 从 server/ 启动进程时可用 "testdata/knowledge/knowledge.json"。
 	// DataPath 为空且 Items 为 nil 时使用包相对路径
-	// "../../testdata/knowledge/knowledge.json"，仅适用于测试/示例工作目录。
+	// "../../testdata/knowledge/knowledge.json"，仅适用于 go test/godoc 的包内工作目录。
+	// 从文件加载的记录须含非空 knowledge_id 与 title，避免把 API 包装文档误当知识数据。
 	DataPath string
 	// Items 是显式注入的固定数据。只要 Items 非 nil（包括空切片），就优先于
 	// DataPath 并直接使用内存数据，不访问文件；nil 表示从 DataPath 加载。
@@ -128,7 +132,8 @@ type FixedRetriever struct {
 var _ KnowledgeRetriever = (*FixedRetriever)(nil)
 
 // NewFixedRetriever 从显式 Items 或 JSON 文件构建固定检索器，返回的检索器
-// 不持有调用方可变的切片/映射引用。文件读取或 JSON 解码失败时返回错误。
+// 不持有调用方可变的切片/映射引用。文件读取、JSON 解码失败，或文件内记录缺少
+// 必要字段 knowledge_id/title 时返回错误；Items 是可信内存注入，不执行文件结构校验。
 //
 // Items 非 nil 时优先使用 Items；否则读取 DataPath，DataPath 为空时读取包相对
 // 默认测试数据。调用方若需要空数据集，应传入非 nil 的空切片。
@@ -249,22 +254,38 @@ func loadFixedKnowledge(path string) ([]KnowledgeRecord, error) {
 		return nil, fmt.Errorf("openviking: decode fixed knowledge data %q: empty file", path)
 	}
 
+	var records []KnowledgeRecord
 	switch trimmed[0] {
 	case '{':
 		var record KnowledgeRecord
 		if err := json.Unmarshal(trimmed, &record); err != nil {
 			return nil, fmt.Errorf("openviking: decode fixed knowledge data %q: %w", path, err)
 		}
-		return []KnowledgeRecord{record}, nil
+		records = []KnowledgeRecord{record}
 	case '[':
-		var records []KnowledgeRecord
 		if err := json.Unmarshal(trimmed, &records); err != nil {
 			return nil, fmt.Errorf("openviking: decode fixed knowledge data %q: %w", path, err)
 		}
-		return records, nil
 	default:
 		return nil, fmt.Errorf("openviking: decode fixed knowledge data %q: expected a JSON object or array", path)
 	}
+	if err := validateLoadedKnowledge(records); err != nil {
+		return nil, fmt.Errorf("openviking: validate fixed knowledge data %q: %w", path, err)
+	}
+	return records, nil
+}
+
+func validateLoadedKnowledge(records []KnowledgeRecord) error {
+	for i := range records {
+		record := &records[i]
+		if strings.TrimSpace(record.KnowledgeID) == "" {
+			return fmt.Errorf("record %d: missing required field knowledge_id", i)
+		}
+		if strings.TrimSpace(record.Title) == "" {
+			return fmt.Errorf("record %d (%s): missing required field title", i, record.KnowledgeID)
+		}
+	}
+	return nil
 }
 
 func prepareFixedRecord(item KnowledgeRecord) fixedRecord {

@@ -29,6 +29,20 @@ type UserIDMapper interface {
 	Map(internalUserID string) (string, error)
 }
 
+// mapperError 对外隐藏自定义 mapper 的原始错误文本，避免其中的用户标识、
+// 上游地址或其他内部细节进入公共错误消息；Unwrap 保留 errors.Is/errors.As 的分类链。
+type mapperError struct {
+	err error
+}
+
+func (e *mapperError) Error() string {
+	return "openviking: map user id: mapper failed"
+}
+
+func (e *mapperError) Unwrap() error {
+	return e.err
+}
+
 type defaultUserIDMapper struct{}
 
 func (defaultUserIDMapper) Map(internalUserID string) (string, error) {
@@ -51,8 +65,8 @@ func NewDefaultUserIDMapper() UserIDMapper {
 // 规则：
 //   - ctx 为 nil 或没有当前用户（含 auth.User.ID 为空）时返回 ErrUnauthenticated；
 //     不读取任何请求体、请求头或上下文中的自制“user_id”键。
-//   - mapper 为 nil 时使用默认恒等校验映射器；mapper.Map 返回的错误原样包装返回，
-//     保留 errors.Is 链；映射结果为空或全空白同样拒绝。
+//   - mapper 为 nil 时使用默认恒等校验映射器；mapper.Map 返回的错误只对外暴露固定
+//     安全描述，不拼接原始错误文本，同时保留 errors.Is 分类链；映射结果为空或全空白同样拒绝。
 //   - 共享知识 FixedRetriever.Search 不要求调用本函数，匿名也可检索。
 func CallerFromContext(ctx context.Context, mapper UserIDMapper) (Caller, error) {
 	if ctx == nil {
@@ -67,7 +81,7 @@ func CallerFromContext(ctx context.Context, mapper UserIDMapper) (Caller, error)
 	}
 	mapped, err := mapper.Map(user.ID)
 	if err != nil {
-		return Caller{}, fmt.Errorf("openviking: map user id: %w", err)
+		return Caller{}, &mapperError{err: err}
 	}
 	if strings.TrimSpace(mapped) == "" {
 		return Caller{}, fmt.Errorf("openviking: map user id: %w: mapper returned empty user id", ErrUnauthenticated)

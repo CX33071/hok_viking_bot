@@ -747,6 +747,18 @@ func TestNewFixedRetrieverOptions(t *testing.T) {
 		}
 	})
 
+	t.Run("empty array file is an explicit zero dataset", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "empty-array.json")
+		if err := os.WriteFile(path, []byte("[]"), 0o600); err != nil {
+			t.Fatalf("WriteFile() error = %v", err)
+		}
+		r := newTestRetriever(t, FixedOptions{DataPath: path})
+		evidences := mustSearch(t, r, context.Background(), SearchRequest{Query: "李白"})
+		if evidences == nil || len(evidences) != 0 {
+			t.Fatalf("Search() = %#v, want non-nil empty slice for valid empty dataset", evidences)
+		}
+	})
+
 	t.Run("missing path returns error", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "does-not-exist.json")
 		r, err := NewFixedRetriever(FixedOptions{DataPath: path})
@@ -766,11 +778,15 @@ func TestNewFixedRetrieverOptions(t *testing.T) {
 	for _, tt := range []struct {
 		name string
 		data string
+		want string
 	}{
 		{name: "malformed json", data: "{"},
 		{name: "empty file", data: " \n\t"},
 		{name: "scalar root", data: `"text"`},
 		{name: "null root", data: "null"},
+		{name: "missing knowledge_id", data: `{"title":"只有标题"}`, want: "missing required field knowledge_id"},
+		{name: "missing title", data: `{"knowledge_id":"k-no-title"}`, want: "missing required field title"},
+		{name: "blank title", data: `{"knowledge_id":"k-blank-title","title":"  "}`, want: "missing required field title"},
 	} {
 		t.Run(tt.name+" returns error", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "bad.json")
@@ -780,6 +796,80 @@ func TestNewFixedRetrieverOptions(t *testing.T) {
 			r, err := NewFixedRetriever(FixedOptions{DataPath: path})
 			if err == nil {
 				t.Fatalf("NewFixedRetriever() = %#v, nil; want decode error", r)
+			}
+			if tt.want != "" && !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("NewFixedRetriever() error = %q, want hint %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestFixedRetrieverExplicitDataPathFromServerRoot(t *testing.T) {
+	t.Chdir(filepath.Join("..", ".."))
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("Getwd() error = %v", err)
+	}
+	if filepath.Base(wd) != "server" {
+		t.Fatalf("test working directory = %s, want server root", wd)
+	}
+
+	r, err := NewFixedRetriever(FixedOptions{DataPath: "testdata/knowledge/knowledge.json"})
+	if err != nil {
+		t.Fatalf("NewFixedRetriever(explicit server-relative DataPath) error = %v", err)
+	}
+	hits := mustSearch(t, r, context.Background(), SearchRequest{
+		Query:       "李白",
+		GameVersion: "TEST_VERSION",
+		TopK:        3,
+	})
+	if len(hits) != 1 {
+		t.Fatalf("query 李白 returned %d hits, want 1", len(hits))
+	}
+	hit := hits[0]
+	if hit.KnowledgeID != "k001" || hit.GameVersion != "TEST_VERSION" || hit.Revision != 1 {
+		t.Fatalf("query 李白 hit = %+v, want k001/TEST_VERSION/revision 1", hit)
+	}
+	if hit.Content == "" || !strings.Contains(hit.Content, "测试数据") {
+		t.Fatalf("query 李白 hit.Content = %q, want rendered D test content", hit.Content)
+	}
+
+	empty := mustSearch(t, r, context.Background(), SearchRequest{Query: "不存在的知识"})
+	if empty == nil || len(empty) != 0 {
+		t.Fatalf("no-match query returned %#v, want non-nil empty slice", empty)
+	}
+	encoded, err := json.Marshal(empty)
+	if err != nil {
+		t.Fatalf("json.Marshal(empty) error = %v", err)
+	}
+	if string(encoded) != "[]" {
+		t.Fatalf("json.Marshal(empty) = %s, want []", encoded)
+	}
+	t.Logf("cwd=%s; DataPath=testdata/knowledge/knowledge.json; query=李白 -> id=%s game_version=%s revision=%d; query=不存在的知识 -> len=%d json=%s",
+		filepath.Base(wd), hit.KnowledgeID, hit.GameVersion, hit.Revision, len(empty), encoded)
+}
+
+func TestNewFixedRetrieverRejectsMiswrappedKnowledgeExamples(t *testing.T) {
+	t.Chdir(filepath.Join("..", ".."))
+	for _, tt := range []struct {
+		name string
+		path string
+	}{
+		{name: "knowledge detail API wrapper", path: "../docs/api/examples/knowledge-detail.json"},
+		{name: "knowledge search API wrapper", path: "../docs/api/examples/knowledge-search.json"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r, err := NewFixedRetriever(FixedOptions{DataPath: tt.path})
+			if err == nil {
+				t.Fatalf("NewFixedRetriever(%q) = %#v, nil; want validation error for wrapped API response", tt.path, r)
+			}
+			if r != nil {
+				t.Fatalf("NewFixedRetriever(%q) returned non-nil retriever on error", tt.path)
+			}
+			for _, want := range []string{"validate fixed knowledge data", "missing required field knowledge_id"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error = %q, want hint %q", err, want)
+				}
 			}
 		})
 	}

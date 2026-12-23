@@ -3,6 +3,7 @@ package openviking
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -96,6 +97,36 @@ func TestCallerFromContextPropagatesMapperError(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "internal-user-42") || strings.Contains(err.Error(), "partially-mapped") {
 		t.Fatalf("CallerFromContext() error = %q, must not include raw or partial identity", err)
+	}
+}
+
+func TestCallerFromContextMapperErrorDoesNotLeakOriginalText(t *testing.T) {
+	const virtualUserID = "test-only-42"
+	ctx := auth.WithCurrentUser(context.Background(), auth.User{ID: "internal-user-42", Role: "player"})
+	errClass := errors.New("directory unavailable")
+	rawErr := fmt.Errorf("lookup failed for %s: %w", virtualUserID, errClass)
+	mapper := mapperFunc(func(string) (string, error) {
+		return "partially-mapped", rawErr
+	})
+
+	caller, err := CallerFromContext(ctx, mapper)
+	if err == nil {
+		t.Fatal("CallerFromContext() error = nil, want sanitized mapper error")
+	}
+	const wantText = "openviking: map user id: mapper failed"
+	if err.Error() != wantText {
+		t.Fatalf("CallerFromContext() error text = %q, want fixed safe description %q", err.Error(), wantText)
+	}
+	for _, secret := range []string{virtualUserID, "lookup failed", errClass.Error(), "internal-user-42", "partially-mapped"} {
+		if strings.Contains(err.Error(), secret) {
+			t.Errorf("CallerFromContext() error text %q leaks raw mapper detail %q", err.Error(), secret)
+		}
+	}
+	if !errors.Is(err, errClass) {
+		t.Fatalf("CallerFromContext() error = %v lost errors.Is classification for wrapped mapper error", err)
+	}
+	if caller != (Caller{}) {
+		t.Fatalf("CallerFromContext() caller = %#v, want zero Caller", caller)
 	}
 }
 
