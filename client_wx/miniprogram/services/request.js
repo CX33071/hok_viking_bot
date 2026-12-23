@@ -1,7 +1,7 @@
 const samples = require('../mock/samples')
 
 // 仅在此处选择样例。后续由 F 将 readLocal 替换为真实传输方法。
-const scenario = { answer: 'answer' }
+const scenario = { answer: 'answer', 'follow-up': 'follow-up' }
 
 function readLocal(name) {
   if (!Object.prototype.hasOwnProperty.call(scenario, name)) {

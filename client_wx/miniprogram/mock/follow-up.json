@@ -1,0 +1,11 @@
+{
+  "trace_id": "demo-follow-up",
+  "data": {
+    "session_id": "s001",
+    "answer_id": "a002",
+    "conclusion": "现有资料不足以判断落后时的进场时机。你们是在守塔，还是在争夺资源？",
+    "suggestions": [],
+    "risks": [],
+    "citations": []
+  }
+}

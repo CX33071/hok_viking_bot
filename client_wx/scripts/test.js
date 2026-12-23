@@ -19,6 +19,17 @@ async function run() {
   for (const path of pages) {
     for (const ext of ['js', 'wxml']) assert.ok(fs.existsSync(base + path + '.' + ext))
   }
+
+  const pageSource = fs.readFileSync(base + 'pages/chat/index.js', 'utf8')
+  const viewSource = fs.readFileSync(base + 'pages/chat/index.wxml', 'utf8')
+  assert.ok(pageSource.includes("require('../../services/request')"))
+  assert.ok(!pageSource.includes('mock/'))
+  assert.ok(viewSource.includes('citation.knowledge_id'))
+  for (const fixedValue of ['s001', 'a001', 'a002', 'k001']) {
+    assert.ok(!pageSource.includes(fixedValue), `页面逻辑写死了 ${fixedValue}`)
+    assert.ok(!viewSource.includes(fixedValue), `页面结构写死了 ${fixedValue}`)
+  }
+
   require(base + pages[0])
   page.openChat()
   const target = new URL(url, 'https://test.invalid')
@@ -28,11 +39,28 @@ async function run() {
   assert.equal(page.data.loading, true)
   await pending
   assert.equal(page.data.from, 'home')
+  assert.equal(page.data.loading, false)
+
   const first = samples.answer
-  assert.deepEqual(page.data.result, first.data)
-  for (const key of ['session_id', 'answer_id', 'knowledge_id']) {
-    assert.equal(typeof page.data.result[key], 'string')
+  const followUp = samples['follow-up']
+  assert.equal(page.data.rounds.length, 2)
+  assert.deepEqual(page.data.rounds, [first.data, followUp.data])
+  assert.equal(first.data.session_id, followUp.data.session_id)
+  assert.notEqual(first.data.answer_id, followUp.data.answer_id)
+  for (const round of page.data.rounds) {
+    for (const key of ['session_id', 'answer_id']) {
+      assert.equal(typeof round[key], 'string')
+    }
+    assert.ok(Array.isArray(round.suggestions))
+    assert.ok(Array.isArray(round.risks))
+    assert.ok(Array.isArray(round.citations))
+    assert.equal(round.knowledge_id, undefined)
   }
+  assert.equal(typeof first.data.citations[0].knowledge_id, 'string')
+  assert.deepEqual(followUp.data.suggestions, [])
+  assert.deepEqual(followUp.data.risks, [])
+  assert.deepEqual(followUp.data.citations, [])
+
   samples.answer = samples.error
   await assert.rejects(request('answer'), {
     code: 'upstream_timeout',
@@ -40,26 +68,53 @@ async function run() {
     trace_id: 'demo-error'
   })
   await page.load()
-  assert.equal(page.data.result, null)
+  assert.equal(page.data.rounds.length, 0)
   assert.equal(page.data.error, samples.error.error.message)
   assert.equal(page.data.loading, false)
-  samples.answer = { ...first, data: { ...first.data, answer_id: 'test-next' } }
+
+  samples.answer = first
+  samples['follow-up'] = samples.error
   await page.load()
-  assert.equal(page.data.result.answer_id, 'test-next')
+  assert.equal(page.data.rounds.length, 1)
+  assert.deepEqual(page.data.rounds[0], first.data)
+  assert.equal(page.data.error, samples.error.error.message)
+
+  const changedFirst = {
+    ...first,
+    data: {
+      ...first.data,
+      answer_id: 'test-first-next',
+      citations: [{ knowledge_id: 'test-knowledge-next', title: '替换后的测试引用' }]
+    }
+  }
+  const changedFollowUp = {
+    ...followUp,
+    data: { ...followUp.data, answer_id: 'test-follow-up-next' }
+  }
+  samples.answer = changedFirst
+  samples['follow-up'] = changedFollowUp
+  await page.load()
+  assert.equal(page.data.rounds[0].answer_id, 'test-first-next')
+  assert.equal(page.data.rounds[0].citations[0].knowledge_id, 'test-knowledge-next')
+  assert.equal(page.data.rounds[1].answer_id, 'test-follow-up-next')
   assert.equal(page.data.error, '')
+
   const trace_id = 'test'
-  for (const invalid of [
-    null, {}, { trace_id }, { data: {} }, { trace_id, data: null },
-    { trace_id, error: null }, { trace_id, error: {} },
-    { trace_id, error: { code: 1, message: '失败' } },
-    { trace_id, error: { code: 'invalid_argument', message: '' } },
-    { ...samples.error, data: {} }
-  ]) {
-    samples.answer = invalid
-    await assert.rejects(request('answer'), /响应格式错误/)
+  for (const name of ['answer', 'follow-up']) {
+    for (const invalid of [
+      null, {}, { trace_id }, { data: {} }, { trace_id, data: null },
+      { trace_id, error: null }, { trace_id, error: {} },
+      { trace_id, error: { code: 1, message: '失败' } },
+      { trace_id, error: { code: 'invalid_argument', message: '' } },
+      { ...samples.error, data: {} }
+    ]) {
+      samples[name] = invalid
+      await assert.rejects(request(name), /响应格式错误/)
+    }
   }
   samples.answer = first
+  samples['follow-up'] = followUp
   await assert.rejects(request('unknown'), /未注册/)
-  console.log('PASS routes, parameters, loading, IDs, error, retry, changed sample, invalid response')
+  console.log('PASS routes, two rounds, IDs, citations, empty arrays, errors, retry, changed samples, invalid responses, no hardcoded IDs')
 }
 run().catch(err => { console.error(err); process.exitCode = 1 })

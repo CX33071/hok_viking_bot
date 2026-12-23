@@ -2,7 +2,7 @@
 const fs = require('node:fs')
 const dir = __dirname + '/../miniprogram/mock/'
 const scenarios = {}
-for (const name of ['answer', 'error']) {
+for (const name of ['answer', 'follow-up', 'error']) {
   scenarios[name] = JSON.parse(fs.readFileSync(dir + name + '.json', 'utf8'))
 }
 const content = '// 由 scripts/sync.js 生成，请修改源 JSON。\nmodule.exports = ' +

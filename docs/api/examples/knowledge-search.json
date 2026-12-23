@@ -1,0 +1,20 @@
+{
+  "trace_id": "example-trace-id",
+  "data": {
+    "items": [
+      {
+        "knowledge_id": "k001",
+        "title": "测试用：李白英雄玩法",
+        "type": "hero",
+        "summary": "用于验证知识搜索、详情查询和 AI 引用的数据，不代表真实攻略。",
+        "game_versions": [
+          "TEST_VERSION"
+        ],
+        "revision": 1
+      }
+    ],
+    "total": 1,
+    "page": 1,
+    "page_size": 10
+  }
+}
